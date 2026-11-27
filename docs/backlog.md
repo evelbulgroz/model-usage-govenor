@@ -12,3 +12,8 @@
   - Bump the version, update the version pin in `testing/layout.spec.mjs`, publish, and re-import in agent-sdlc (version pins in `testing/package-shape.spec.mjs` and `testing/model-usage-gate.spec.mjs`, plus `pnpm-workspace.yaml` and the lockfile).
   - Re-qualify the agent-sdlc canary afterwards, because `modelPolicyHash` changes.
 - **Then:** remove the machine-local override once the default carries the order.
+
+## Provider catalog updates
+
+- **Now:** `docs/specs/2026-11-27-provider-updates-now.md` — pin `gpt-6.2-sol` immediately, and replace the Gemini 3.6 Flash introductory rate on 1 January 2027.
+- **Later:** `docs/specs/2026-11-27-provider-updates-later.md` — Hydrogen, Haiku, Fable, Grok 4.3, Luna, and tiered long-context rates after the adapter or pricing changes named there.
