@@ -6,9 +6,12 @@ import { ModelUsageError } from '../policy/errors.ts';
 import { assessReservation } from './governor.ts';
 import { reservationChargeForRoute } from './governor-reservation.ts';
 import { effectiveProfile, validateOperationRequest, validatePolicy } from '../policy/policy.ts';
+import { XAI_RESPONSES_INPUT_OVERHEAD_TOKENS } from '../policy/policy-route-catalog.ts';
+import { assembleReconciledCharge } from '../ledger/ledger-budget.ts';
+import { calculatePrice, calculateReservationPrice } from '../routing/pricing.ts';
 import { estimatePromptTokens } from '../routing/tokenizer.ts';
 import { FakeModelAdapter } from '../adapters/fake.ts';
-import { baseRequest, cleanupTestRoot, enabledFakePolicy } from '../testing/test-support.mjs';
+import { baseRequest, cleanupTestRoot, enabledFakePolicy, readCommittedPolicy } from '../testing/test-support.mjs';
 import { setup, run, reservationCount, governOptions } from '../testing/governor-test-support.mjs';
 
 test('rejects route completion and total ceilings before reservation or dispatch', async (t) => {
@@ -245,5 +248,79 @@ test('reservationChargeForRoute sizes the attempt from the profile completion ce
 	assert.equal(
 		charged.reservationCharge.totalTokens,
 		charged.estimate.promptTokens + charged.completionTokens,
+	);
+});
+
+test('xAI responses reservation adds 1280 input tokens at the full input rate', () => {
+	const policy = validatePolicy(readCommittedPolicy());
+	const request = validateOperationRequest(baseRequest());
+	const profile = effectiveProfile(policy, request);
+	const route = policy.routes.find((item) => item.id === 'xai-grok-quality');
+	const charged = reservationChargeForRoute(request, profile, route);
+	assert.equal(
+		charged.reservationCharge.promptTokens,
+		charged.estimate.promptTokens + XAI_RESPONSES_INPUT_OVERHEAD_TOKENS,
+	);
+	const reserved = calculateReservationPrice({
+		promptTokens: charged.reservationCharge.promptTokens,
+		completionTokens: charged.completionTokens,
+		pricing: route.pricing,
+		premiumRequestUnits: route.premiumRequestUnits,
+		metered: route.metered,
+		hardCostCeiling: route.metered,
+	});
+	const withoutOverhead = calculateReservationPrice({
+		promptTokens: charged.estimate.promptTokens,
+		completionTokens: charged.completionTokens,
+		pricing: route.pricing,
+		premiumRequestUnits: route.premiumRequestUnits,
+		metered: route.metered,
+		hardCostCeiling: route.metered,
+	});
+	const overheadOnly = calculatePrice({
+		promptTokens: XAI_RESPONSES_INPUT_OVERHEAD_TOKENS,
+		completionTokens: 0,
+		pricing: route.pricing,
+	});
+	assert.equal(charged.reservationCharge.costMicrousd, reserved.costMicrousd);
+	assert.equal(reserved.costMicrousd - withoutOverhead.costMicrousd, overheadOnly.costMicrousd);
+	assert.equal(reserved.components.cacheReadMicrousd, undefined);
+	assert.equal(overheadOnly.costMicrousd, 2560);
+
+	const measured = assembleReconciledCharge({
+		result: {
+			status: 'succeeded',
+			usage: {
+				promptTokens: 30,
+				cacheReadTokens: 1280,
+				completionTokens: 87,
+				source: 'provider',
+			},
+		},
+		reservation: { charge: charged.reservationCharge },
+		route,
+	});
+	assert.equal(measured.charge.promptTokens, 1310);
+	assert.ok(measured.charge.promptTokens <= charged.reservationCharge.promptTokens);
+	assert.ok(measured.charge.costMicrousd < charged.reservationCharge.costMicrousd);
+	const cachePriced = calculatePrice({
+		promptTokens: 30,
+		cacheReadTokens: 1280,
+		completionTokens: 87,
+		pricing: route.pricing,
+		premiumRequestUnits: route.premiumRequestUnits,
+	});
+	assert.equal(measured.charge.costMicrousd, cachePriced.costMicrousd);
+
+	const conservative = policy.routes.find((item) => item.id === 'xai-grok-conservative');
+	const chatCharge = reservationChargeForRoute(request, profile, conservative);
+	assert.equal(chatCharge.reservationCharge.promptTokens, chatCharge.estimate.promptTokens);
+
+	const sibling = structuredClone(route);
+	sibling.model = 'grok-4.5';
+	const siblingCharge = reservationChargeForRoute(request, profile, sibling);
+	assert.equal(
+		siblingCharge.reservationCharge.promptTokens,
+		siblingCharge.estimate.promptTokens + XAI_RESPONSES_INPUT_OVERHEAD_TOKENS,
 	);
 });

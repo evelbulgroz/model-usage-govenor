@@ -23,6 +23,7 @@ export interface PricingTableRow {
 	routeId: string;
 	inputRate: number;
 	outputRate: number;
+	cacheReadRate: number | null;
 	effectiveDate: string;
 	citationUrl: string;
 }
@@ -30,24 +31,29 @@ export interface PricingTableRow {
 export function parseMarkdownPricingTable(markdownContent: string): Map<string, PricingTableRow> {
 	const tableRows = new Map<string, PricingTableRow>();
 	const lines = markdownContent.split('\n');
-	// Match table row: | `route-id` | input | output | date | citation |
+	// Match table row: | `route-id` | input | output | cache read or - | date | citation |
 	const rowPattern =
-		/^\s*\|\s*`?([a-z0-9-]+)`?\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*(\S+)\s*\|/;
+		/^\s*\|\s*`?([a-z0-9-]+)`?\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(-|\d+)\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*(\S+)\s*\|/;
 
 	for (const line of lines) {
 		const match = line.match(rowPattern);
 		if (match) {
-			const [, routeId, inputRateStr, outputRateStr, effectiveDate, citationUrl] = match;
+			const [, routeId, inputRateStr, outputRateStr, cacheReadStr, effectiveDate, citationUrl] = match;
 			tableRows.set(routeId, {
 				routeId,
 				inputRate: Number.parseInt(inputRateStr, 10),
 				outputRate: Number.parseInt(outputRateStr, 10),
+				cacheReadRate: cacheReadStr === '-' ? null : Number.parseInt(cacheReadStr, 10),
 				effectiveDate,
 				citationUrl,
 			});
 		}
 	}
 	return tableRows;
+}
+
+function cacheReadCell(value: unknown): string {
+	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? String(value) : '-';
 }
 
 interface PolicyRoutePricingRecord {
@@ -58,6 +64,7 @@ interface PolicyRoutePricingRecord {
 		status?: string;
 		inputMicrousdPerMillionTokens?: number;
 		outputMicrousdPerMillionTokens?: number;
+		cacheReadMicrousdPerMillionTokens?: number;
 		effectiveDate?: string;
 		citationUrl?: string;
 		[key: string]: unknown;
@@ -156,6 +163,17 @@ export function auditPricing({
 			if (handbookRow.citationUrl !== pricing.citationUrl) {
 				errors.push(
 					`Route '${route.id}' citationUrl mismatch: policy=${pricing.citationUrl}, handbook=${handbookRow.citationUrl}`,
+				);
+			}
+			const policyCache = pricing.cacheReadMicrousdPerMillionTokens;
+			const handbookCache = handbookRow.cacheReadRate;
+			if (policyCache === undefined && handbookCache !== null) {
+				errors.push(
+					`Route '${route.id}' cache read rate mismatch: policy=absent, handbook=${handbookCache}`,
+				);
+			} else if (policyCache !== undefined && handbookCache !== policyCache) {
+				errors.push(
+					`Route '${route.id}' cache read rate mismatch: policy=${policyCache}, handbook=${handbookCache === null ? 'absent' : handbookCache}`,
 				);
 			}
 		}
@@ -270,11 +288,12 @@ export function bumpPricing({
 	}
 
 	const handbookRaw = fs.readFileSync(handbookPath, 'utf8');
+	const cacheCell = cacheReadCell(targetRoute.pricing?.cacheReadMicrousdPerMillionTokens);
 	const rowRegex = new RegExp(
-		`^\\s*\\|\\s*\`?${routeId}\`?\\s*\\|.*?\\|.*?\\|.*?\\|.*?\\|`,
+		`^\\s*\\|\\s*\`?${routeId}\`?\\s*\\|.*?\\|.*?\\|.*?\\|.*?\\|.*?\\|`,
 		'm',
 	);
-	const newRow = `| \`${routeId}\` | ${parsedInputRate} | ${parsedOutputRate} | ${effectiveDate} | ${citationUrl} |`;
+	const newRow = `| \`${routeId}\` | ${parsedInputRate} | ${parsedOutputRate} | ${cacheCell} | ${effectiveDate} | ${citationUrl} |`;
 
 	let updatedHandbook: string;
 	if (rowRegex.test(handbookRaw)) {

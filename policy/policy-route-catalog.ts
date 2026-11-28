@@ -89,9 +89,19 @@ const XAI_REASONING_EFFORTS = new Set(['low', 'medium', 'high']);
 // grok-4.20 stays on the xAI chat-completions path and rejects the field.
 
 const XAI_REASONING_MODELS = new Set(['grok-4.5', 'grok-4.6', 'grok-4.7']);
-// gpt-6.1-sol accepts low, medium, and high. none, minimal, xhigh, and max are not sent.
 
-const OPENAI_REASONING_MODELS = new Set(['gpt-6.1-sol']);
+// Measured on grok-4.7 on 2026-11-28. A first Responses turn reported 1,280
+// cached input tokens that were not in the prompt, and the next turn with the
+// same prompt_cache_key reported the same count. grok-4.5 and grok-4.6 send
+// that same request. Reserve the prefix at the full input rate.
+export const XAI_RESPONSES_INPUT_OVERHEAD_TOKENS = 1_280;
+
+export function xaiResponsesInputOverheadTokens(model: string): number {
+	return XAI_REASONING_MODELS.has(model) ? XAI_RESPONSES_INPUT_OVERHEAD_TOKENS : 0;
+}
+// gpt-6.2-sol accepts low, medium, and high. none, minimal, xhigh, and max are not sent.
+
+const OPENAI_REASONING_MODELS = new Set(['gpt-6.2-sol']);
 
 const OPENAI_REASONING_EFFORTS = new Set(['low', 'medium', 'high']);
 

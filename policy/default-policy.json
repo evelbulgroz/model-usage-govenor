@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "pricingVersion": "2026-10-16",
+  "pricingVersion": "2026-11-27",
   "instance": {
     "maxTotalTokens": 80000000,
     "maxPhysicalCalls": 1250,
@@ -226,7 +226,7 @@
     {
       "id": "openai-compatible-quality",
       "provider": "openai-compatible",
-      "model": "gpt-6.1-sol",
+      "model": "gpt-6.2-sol",
       "canonicalVendor": "openai",
       "classification": "governed",
       "qualityTier": 3,
@@ -256,7 +256,7 @@
         "cacheReadMicrousdPerMillionTokens": 100000,
         "cacheWrite5mMicrousdPerMillionTokens": 2500000,
         "fixedRequestMicrousd": 0,
-        "effectiveDate": "2026-10-16",
+        "effectiveDate": "2026-11-27",
         "citationUrl": "https://developers.openai.com/api/docs/pricing"
       }
     },

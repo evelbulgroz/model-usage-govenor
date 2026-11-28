@@ -9,7 +9,7 @@ test('validates the committed closed policy and rejects unknown keys', () => {
 	const policy = readCommittedPolicy();
 	const validated = validatePolicy(policy);
 	assert.equal(validated.schemaVersion, '1.0.0');
-	assert.equal(validated.pricingVersion, '2026-10-16');
+	assert.equal(validated.pricingVersion, '2026-11-27');
 	const google = validated.routes.find((route) => route.id === 'google-gemini-conservative');
 	assert.equal(google.model, 'gemini-3.6-flash');
 	assert.equal(google.enabled, true);
@@ -36,14 +36,14 @@ test('validates the committed closed policy and rejects unknown keys', () => {
 	assert.equal(openai.pricing.inputMicrousdPerMillionTokens, 150000);
 	assert.equal(openai.pricing.outputMicrousdPerMillionTokens, 600000);
 	const openaiQuality = validated.routes.find((route) => route.id === 'openai-compatible-quality');
-	assert.equal(openaiQuality.model, 'gpt-6.1-sol');
+	assert.equal(openaiQuality.model, 'gpt-6.2-sol');
 	assert.equal(openaiQuality.enabled, true);
 	assert.equal(openaiQuality.reasoning.effort, 'low');
 	assert.equal(openaiQuality.pricing.inputMicrousdPerMillionTokens, 2000000);
 	assert.equal(openaiQuality.pricing.outputMicrousdPerMillionTokens, 10000000);
 	assert.equal(openaiQuality.pricing.cacheReadMicrousdPerMillionTokens, 100000);
 	assert.equal(openaiQuality.pricing.cacheWrite5mMicrousdPerMillionTokens, 2500000);
-	assert.equal(openaiQuality.pricing.effectiveDate, '2026-10-16');
+	assert.equal(openaiQuality.pricing.effectiveDate, '2026-11-27');
 	assert.equal(openaiQuality.limits.maxPromptTokens, 922000);
 	assert.equal(openaiQuality.limits.maxCompletionTokens, 48000);
 	assert.equal(openaiQuality.limits.maxTotalTokens, 970000);

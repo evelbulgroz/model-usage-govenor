@@ -1,8 +1,8 @@
 # Provider updates to implement now
 
-Reference for the provider changes that can merge immediately. Evidence was read from the provider price and model pages on 27 November 2026.
+Retired. The `gpt-6.2-sol` pin and the cache-read audit are in the tree. Evidence was read from the provider price and model pages on 27 November 2026.
 
-The Gemini 3.6 Flash rate that takes effect on 1 January 2027 is specified in `docs/specs/2027-01-01-gemini-3.6-flash-rate.md`. Model and long-context work that waits on an adapter or pricing contract is specified in `docs/specs/2026-11-27-provider-updates-later.md`.
+The Gemini 3.6 Flash rate that takes effect on 1 January 2027 is specified in `docs/specs/ready/2027-01-01-gemini-3.6-flash-rate.md`. Model and long-context work that waits on an adapter or pricing contract is specified in `docs/specs/2026-11-27-provider-updates-later.md`.
 
 `pricingVersion` is the maximum `pricing.effectiveDate` across routes. `schemaVersion` stays `1.0.0`. A change to `policy/default-policy.json` changes the policy hash that consumers pin. Publish and re-qualify those consumers after each change lands.
 
@@ -82,4 +82,4 @@ Add a `Cache read (µUSD/1M)` column between Output and Effective date on every 
 
 ## Out of scope
 
-The 1 January 2027 Flash rate is specified in `docs/specs/2027-01-01-gemini-3.6-flash-rate.md`. New model ids, Gemini 4 routes, long-context rate tiers, service tiers, and longer cache TTLs are specified in `docs/specs/2026-11-27-provider-updates-later.md`. Route order stays with `docs/backlog.md`.
+The 1 January 2027 Flash rate is specified in `docs/specs/ready/2027-01-01-gemini-3.6-flash-rate.md`. New model ids, Gemini 4 routes, long-context rate tiers, service tiers, and longer cache TTLs are specified in `docs/specs/2026-11-27-provider-updates-later.md`. Route order stays with `docs/backlog.md`.

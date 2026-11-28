@@ -21,7 +21,10 @@ import {
 	operationInputHash,
 	validateOperationRequest,
 } from '../policy/policy.ts';
-import type { PolicyRoute } from '../policy/policy-route-catalog.ts';
+import {
+	type PolicyRoute,
+	xaiResponsesInputOverheadTokens,
+} from '../policy/policy-route-catalog.ts';
 import { calculateReservationPrice } from '../routing/pricing.ts';
 import { selectRoutes } from '../routing/routing.ts';
 import { matchesSchema, validateSchemaDefinition } from './structured-output-schema.ts';
@@ -205,12 +208,17 @@ export function reservationChargeForRoute(
 		structuredOutputSchema: request.structuredOutputSchema,
 		routeFraming: route.framing ?? '',
 	});
+	// Responses input includes a cached prefix the tokenizer does not see.
+	const reservedPromptTokens = estimate.promptTokens + xaiResponsesInputOverheadTokens(route.model);
+	if (!Number.isSafeInteger(reservedPromptTokens)) {
+		throw new RangeError('Reservation prompt token arithmetic overflow');
+	}
 	const completionTokens = profile.limits.maxCompletionTokens;
-	if (estimate.promptTokens > Math.min(profile.limits.maxPromptTokens, route.limits.maxPromptTokens)) {
+	if (reservedPromptTokens > Math.min(profile.limits.maxPromptTokens, route.limits.maxPromptTokens)) {
 		throw new ModelUsageError('ERR_TOKEN_BUDGET_EXCEEDED', 'Prompt estimate exceeds route ceiling', {
 			dimension: 'maxPromptTokens',
 			routeId: route.id,
-			requested: estimate.promptTokens,
+			requested: reservedPromptTokens,
 			limit: Math.min(profile.limits.maxPromptTokens, route.limits.maxPromptTokens),
 			operationId: request.operationId,
 			...(request.attribution?.taskId ? { taskId: request.attribution.taskId } : {}),
@@ -230,7 +238,7 @@ export function reservationChargeForRoute(
 			},
 		);
 	}
-	const attemptTotalTokens = estimate.promptTokens + completionTokens;
+	const attemptTotalTokens = reservedPromptTokens + completionTokens;
 	const totalTokenLimit = Math.min(profile.limits.maxTotalTokens, route.limits.maxTotalTokens);
 	if (attemptTotalTokens > totalTokenLimit) {
 		throw new ModelUsageError(
@@ -253,7 +261,7 @@ export function reservationChargeForRoute(
 		Number.isSafeInteger(route.pricing?.cacheWrite5mMicrousdPerMillionTokens);
 	// A cold cache writes the whole prefix above the base input rate. Reserve the write.
 	const price = calculateReservationPrice({
-		promptTokens: estimate.promptTokens,
+		promptTokens: reservedPromptTokens,
 		completionTokens,
 		pricing: route.pricing,
 		cacheWriteEligible,
@@ -265,7 +273,7 @@ export function reservationChargeForRoute(
 		estimate,
 		completionTokens,
 		reservationCharge: {
-			promptTokens: estimate.promptTokens,
+			promptTokens: reservedPromptTokens,
 			completionTokens,
 			totalTokens: attemptTotalTokens,
 			physicalCalls: 1,

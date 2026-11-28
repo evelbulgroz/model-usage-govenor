@@ -22,7 +22,7 @@ test('OpenAI-compatible adapter normalizes success and pins base URL from policy
 	assert.deepEqual(result.output, { ok: true });
 	assert.equal(captured.url, 'https://api.openai.com/v1/chat/completions');
 	const sent = JSON.parse(captured.init.body);
-	assert.equal(sent.model, 'gpt-6.1-sol');
+	assert.equal(sent.model, 'gpt-6.2-sol');
 	assert.equal(sent.reasoning_effort, 'low');
 	assert.equal(sent.prompt_cache_options, undefined);
 	assert.equal(sent.max_completion_tokens, 10);
@@ -57,6 +57,9 @@ test('OpenAI quality adapter breakpoints stable blocks and splits cached and wri
 	});
 	const sent = JSON.parse(captured.body);
 	assert.deepEqual(sent.prompt_cache_options, { mode: 'explicit', ttl: '30m' });
+	assert.equal(sent.reasoning_effort, 'low');
+	assert.equal(sent.response_format.type, 'json_schema');
+	assert.equal(sent.response_format.json_schema.strict, true);
 	assert.deepEqual(sent.messages[0].content, [
 		{ type: 'text', text: 'task', prompt_cache_breakpoint: { mode: 'explicit' } },
 		{ type: 'text', text: '\ntool result', prompt_cache_breakpoint: { mode: 'explicit' } },
@@ -130,10 +133,12 @@ test('xAI conservative chat completions subtract cached prompt tokens and ignore
 });
 
 test('gpt-4o-mini keeps one user string and folds reported cache tokens into the prompt', async () => {
+	let captured;
 	const mini = new OpenAICompatibleModelAdapter(route('openai-compatible'), {
 		env: { OPENAI_API_KEY: 'credential' },
-		fetchImpl: async () =>
-			response({
+		fetchImpl: async (_url, init) => {
+			captured = init;
+			return response({
 				body: {
 					choices: [{ message: { content: '{"ok":true}' } }],
 					usage: {
@@ -142,9 +147,14 @@ test('gpt-4o-mini keeps one user string and folds reported cache tokens into the
 						prompt_tokens_details: { cached_tokens: 4 },
 					},
 				},
-			}),
+			});
+		},
 	});
 	const miniResult = await mini.execute(request());
+	const sent = JSON.parse(captured.body);
+	assert.equal(sent.model, 'gpt-4o-mini');
+	assert.equal(sent.prompt_cache_options, undefined);
+	assert.equal(sent.reasoning_effort, undefined);
 	assert.deepEqual(miniResult.usage, {
 		promptTokens: 15,
 		completionTokens: 1,

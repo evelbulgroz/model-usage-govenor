@@ -14,7 +14,7 @@ import {
 
 function explicitPromptCache(route: PolicyRoute): boolean {
 	return (
-		route.model === 'gpt-6.1-sol' &&
+		route.model === 'gpt-6.2-sol' &&
 		Number.isSafeInteger(route.pricing?.cacheReadMicrousdPerMillionTokens) &&
 		Number.isSafeInteger(route.pricing?.cacheWrite5mMicrousdPerMillionTokens)
 	);

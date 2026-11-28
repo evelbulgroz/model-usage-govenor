@@ -143,10 +143,10 @@ test('@ac AC-02 @case AC-02.3 anthropic-claude-quality with model claude-sonnet-
 	);
 });
 
-test('@ac AC-02 @case AC-02.4 gpt-6.1-sol accepts effort low and rejects minimal and xhigh', () => {
+test('@ac AC-02 @case AC-02.4 gpt-6.2-sol accepts effort low and rejects minimal and xhigh', () => {
 	const policy = clonePolicy();
 	const route = routeById(policy, 'openai-compatible-quality');
-	assert.equal(route.model, 'gpt-6.1-sol');
+	assert.equal(route.model, 'gpt-6.2-sol');
 	assert.equal(validatePolicy(policy).routes.find((item) => item.id === route.id).reasoning.effort, 'low');
 	route.reasoning = { effort: 'minimal' };
 	assert.throws(
