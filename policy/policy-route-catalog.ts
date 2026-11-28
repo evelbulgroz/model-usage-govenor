@@ -129,10 +129,28 @@ const PRICING_KEYS = new Set([
 	'outputMicrousdPerMillionTokens',
 	'cacheReadMicrousdPerMillionTokens',
 	'cacheWrite5mMicrousdPerMillionTokens',
+	'longContextPromptTokenThreshold',
+	'longContextThresholdInclusive',
+	'longContextInputMicrousdPerMillionTokens',
+	'longContextOutputMicrousdPerMillionTokens',
+	'longContextCacheReadMicrousdPerMillionTokens',
+	'longContextCacheWrite5mMicrousdPerMillionTokens',
 	'fixedRequestMicrousd',
 	'effectiveDate',
 	'citationUrl',
 ]);
+
+const LONG_CONTEXT_CORE_KEYS = [
+	'longContextPromptTokenThreshold',
+	'longContextThresholdInclusive',
+	'longContextInputMicrousdPerMillionTokens',
+	'longContextOutputMicrousdPerMillionTokens',
+] as const;
+
+const LONG_CACHE_PAIRS = [
+	['cacheReadMicrousdPerMillionTokens', 'longContextCacheReadMicrousdPerMillionTokens'],
+	['cacheWrite5mMicrousdPerMillionTokens', 'longContextCacheWrite5mMicrousdPerMillionTokens'],
+] as const;
 
 const CACHE_RATE_KEYS = [
 	'cacheReadMicrousdPerMillionTokens',
@@ -183,6 +201,39 @@ export function validateLimits(
 	for (const [key, value] of Object.entries(rec)) safeInteger(value, `${name}.${key}`);
 }
 
+function validateLongContextBand(rec: Record<string, unknown>, name: string): void {
+	const longKeys = [...LONG_CONTEXT_CORE_KEYS, ...LONG_CACHE_PAIRS.map(([, longKey]) => longKey)];
+	if (!longKeys.some((key) => rec[key] !== undefined)) return;
+	if (LONG_CONTEXT_CORE_KEYS.some((key) => rec[key] === undefined)) {
+		throw new TypeError(`${name} long-context rates must be set together`);
+	}
+	safeInteger(rec.longContextPromptTokenThreshold, `${name}.longContextPromptTokenThreshold`, {
+		positive: true,
+	});
+	if (typeof rec.longContextThresholdInclusive !== 'boolean') {
+		throw new TypeError(`${name}.longContextThresholdInclusive must be a boolean`);
+	}
+	safeInteger(
+		rec.longContextInputMicrousdPerMillionTokens,
+		`${name}.longContextInputMicrousdPerMillionTokens`,
+	);
+	safeInteger(
+		rec.longContextOutputMicrousdPerMillionTokens,
+		`${name}.longContextOutputMicrousdPerMillionTokens`,
+	);
+	for (const [shortKey, longKey] of LONG_CACHE_PAIRS) {
+		const shortPresent = rec[shortKey] !== undefined;
+		const longPresent = rec[longKey] !== undefined;
+		if (longPresent && !shortPresent) {
+			throw new TypeError(`${name} long cache rate requires its short cache rate`);
+		}
+		if (shortPresent && !longPresent) {
+			throw new TypeError(`${name} long cache rate is required when the short card has that cache rate`);
+		}
+		if (longPresent) safeInteger(rec[longKey], `${name}.${longKey}`);
+	}
+}
+
 export function validatePricing(pricing: unknown, name: string): void {
 	const rec = object(pricing, name);
 	closed(rec, PRICING_KEYS, name);
@@ -208,6 +259,7 @@ export function validatePricing(pricing: unknown, name: string): void {
 			throw new TypeError(`${name} cache write rate requires a cache read rate`);
 		}
 		for (const key of presentCacheRates) safeInteger(rec[key], `${name}.${key}`);
+		validateLongContextBand(rec, name);
 		if (rec.effectiveDate !== undefined) {
 			if (
 				typeof rec.effectiveDate !== 'string' ||

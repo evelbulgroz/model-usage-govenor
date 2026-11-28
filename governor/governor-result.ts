@@ -115,6 +115,7 @@ export function calculateCounterfactualTier2Cost({
 	for (const route of tier2Candidates) {
 		const price = calculatePrice({
 			promptTokens: estPromptTokens,
+			promptSizeTokens: estPromptTokens,
 			completionTokens: profile.limits.maxCompletionTokens,
 			pricing: route.pricing,
 			premiumRequestUnits: route.premiumRequestUnits,

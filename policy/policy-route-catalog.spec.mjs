@@ -89,6 +89,30 @@ test('validates route qualityTier and pricing citations for enabled metered rout
 	assert.throws(() => validatePolicy(mismatchVersion), /must equal maximum route pricing effectiveDate/);
 });
 
+test('a prompt ceiling below the long-context threshold rejects the band', () => {
+	const below = readCommittedPolicy();
+	const conservative = below.routes.find((route) => route.id === 'xai-grok-conservative');
+	Object.assign(conservative.pricing, {
+		longContextPromptTokenThreshold: 12_001,
+		longContextThresholdInclusive: true,
+		longContextInputMicrousdPerMillionTokens: 2_500_000,
+		longContextOutputMicrousdPerMillionTokens: 5_000_000,
+		longContextCacheReadMicrousdPerMillionTokens: 400_000,
+	});
+	assert.throws(() => validatePolicy(below), /maxPromptTokens/);
+
+	const atCeiling = readCommittedPolicy();
+	const allowed = atCeiling.routes.find((route) => route.id === 'xai-grok-conservative');
+	Object.assign(allowed.pricing, {
+		longContextPromptTokenThreshold: 12_000,
+		longContextThresholdInclusive: true,
+		longContextInputMicrousdPerMillionTokens: 2_500_000,
+		longContextOutputMicrousdPerMillionTokens: 5_000_000,
+		longContextCacheReadMicrousdPerMillionTokens: 400_000,
+	});
+	assert.equal(validatePolicy(atCeiling).schemaVersion, '1.0.0');
+});
+
 test('validatePricing rejects an unknown status, a bare rate, and an empty citation', () => {
 	assert.throws(() => validatePricing({ status: 'other' }, 'pricing'), /status is invalid/);
 	assert.throws(

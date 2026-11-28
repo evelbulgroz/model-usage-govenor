@@ -17,4 +17,4 @@
 
 - **Done:** `docs/specs/retired/2026-11-27-provider-updates-now.md` — `gpt-6.2-sol` is pinned, and the pricing audit checks cache-read rates.
 - **1 January 2027:** `docs/specs/ready/2027-01-01-gemini-3.6-flash-rate.md` — replace the Gemini 3.6 Flash introductory rate.
-- **Later:** `docs/specs/2026-11-27-provider-updates-later.md` — Hydrogen, Haiku, Fable, Grok 4.3, Luna, and tiered long-context rates after the adapter or pricing changes named there.
+- **Later:** `docs/specs/ready/2026-11-27-provider-updates-later.md` — Hydrogen, Haiku, Fable, Grok 4.3, and Luna. Tiered long-context rates shipped in 1.2.0.

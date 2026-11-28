@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ModelUsageError } from '../policy/errors.ts';
+import { validatePricing } from '../policy/policy-route-catalog.ts';
 import { calculatePrice, calculateReservationPrice } from './pricing.ts';
 import { buildCanonicalPromptInput, estimatePromptTokens } from './tokenizer.ts';
 
@@ -187,6 +188,233 @@ test('a cache read rate without a write rate prices the read and leaves the rese
 		cacheWriteEligible: false,
 	});
 	assert.equal(reserved.costMicrousd, 750_000);
+});
+
+function knownCard(extra = {}) {
+	return {
+		status: 'known',
+		inputMicrousdPerMillionTokens: 2_000_000,
+		outputMicrousdPerMillionTokens: 10_000_000,
+		fixedRequestMicrousd: 7,
+		...extra,
+	};
+}
+
+const OPENAI_LONG = {
+	longContextPromptTokenThreshold: 272_000,
+	longContextThresholdInclusive: false,
+	longContextInputMicrousdPerMillionTokens: 4_000_000,
+	longContextOutputMicrousdPerMillionTokens: 15_000_000,
+	longContextCacheReadMicrousdPerMillionTokens: 200_000,
+	longContextCacheWrite5mMicrousdPerMillionTokens: 5_000_000,
+};
+
+const XAI_LONG = {
+	longContextPromptTokenThreshold: 200_000,
+	longContextThresholdInclusive: true,
+	longContextInputMicrousdPerMillionTokens: 4_000_000,
+	longContextOutputMicrousdPerMillionTokens: 12_000_000,
+	longContextCacheReadMicrousdPerMillionTokens: 1_000_000,
+};
+
+const GEMINI_LONG = {
+	longContextPromptTokenThreshold: 200_000,
+	longContextThresholdInclusive: false,
+	longContextInputMicrousdPerMillionTokens: 4_000_000,
+	longContextOutputMicrousdPerMillionTokens: 18_000_000,
+	longContextCacheReadMicrousdPerMillionTokens: 400_000,
+};
+
+function millionTokenSplit(pricing, promptSizeTokens) {
+	return calculatePrice({
+		promptTokens: 1_000_000,
+		cacheReadTokens: 1_000_000,
+		cacheWriteTokens: pricing.cacheWrite5mMicrousdPerMillionTokens === undefined &&
+			pricing.longContextCacheWrite5mMicrousdPerMillionTokens === undefined
+			? 0
+			: 1_000_000,
+		completionTokens: 1_000_000,
+		promptSizeTokens,
+		pricing,
+		premiumRequestUnits: 3,
+	});
+}
+
+test('a route without a threshold ignores prompt size', () => {
+	const pricing = knownCard();
+	const plain = calculatePrice({ promptTokens: 1_000, completionTokens: 10, pricing });
+	const sized = calculatePrice({
+		promptTokens: 1_000,
+		completionTokens: 10,
+		promptSizeTokens: 9_999_999,
+		pricing,
+	});
+	assert.deepEqual(sized, plain);
+	assert.equal(plain.costMicrousd, 2_107);
+});
+
+test('a long-context threshold requires promptSizeTokens', () => {
+	const pricing = knownCard({
+		cacheReadMicrousdPerMillionTokens: 100_000,
+		cacheWrite5mMicrousdPerMillionTokens: 2_500_000,
+		...OPENAI_LONG,
+	});
+	assert.throws(
+		() => calculatePrice({ promptTokens: 1, completionTokens: 0, pricing }),
+		TypeError,
+	);
+	assert.throws(
+		() => calculateReservationPrice({ promptTokens: 1, completionTokens: 0, pricing }),
+		TypeError,
+	);
+});
+
+test('OpenAI prices 272000 on the short band and 272001 on the long band', () => {
+	const pricing = knownCard({
+		cacheReadMicrousdPerMillionTokens: 100_000,
+		cacheWrite5mMicrousdPerMillionTokens: 2_500_000,
+		...OPENAI_LONG,
+	});
+	const short = millionTokenSplit(pricing, 272_000);
+	assert.equal(short.components.inputMicrousd, 2_000_000);
+	assert.equal(short.components.outputMicrousd, 10_000_000);
+	assert.equal(short.components.cacheReadMicrousd, 100_000);
+	assert.equal(short.components.cacheWriteMicrousd, 2_500_000);
+	assert.equal(short.components.fixedMicrousd, 7);
+	assert.equal(short.premiumRequestUnits, 3);
+	assert.equal(short.costMicrousd, 14_600_007);
+	const long = millionTokenSplit(pricing, 272_001);
+	assert.equal(long.components.inputMicrousd, 4_000_000);
+	assert.equal(long.components.outputMicrousd, 15_000_000);
+	assert.equal(long.components.cacheReadMicrousd, 200_000);
+	assert.equal(long.components.cacheWriteMicrousd, 5_000_000);
+	assert.equal(long.components.fixedMicrousd, 7);
+	assert.equal(long.premiumRequestUnits, 3);
+	assert.equal(long.costMicrousd, 24_200_007);
+});
+
+test('xAI prices 199999 on the short band and 200000 on the long band', () => {
+	const pricing = knownCard({
+		outputMicrousdPerMillionTokens: 6_000_000,
+		cacheReadMicrousdPerMillionTokens: 500_000,
+		...XAI_LONG,
+	});
+	const short = millionTokenSplit(pricing, 199_999);
+	assert.equal(short.components.inputMicrousd, 2_000_000);
+	assert.equal(short.components.outputMicrousd, 6_000_000);
+	assert.equal(short.components.cacheReadMicrousd, 500_000);
+	assert.equal(short.components.cacheWriteMicrousd, undefined);
+	assert.equal(short.costMicrousd, 8_500_007);
+	const long = millionTokenSplit(pricing, 200_000);
+	assert.equal(long.components.inputMicrousd, 4_000_000);
+	assert.equal(long.components.outputMicrousd, 12_000_000);
+	assert.equal(long.components.cacheReadMicrousd, 1_000_000);
+	assert.equal(long.components.cacheWriteMicrousd, undefined);
+	assert.equal(long.costMicrousd, 17_000_007);
+});
+
+test('Gemini prices 200000 on the short band and 200001 on the long band', () => {
+	const pricing = knownCard({
+		outputMicrousdPerMillionTokens: 12_000_000,
+		cacheReadMicrousdPerMillionTokens: 200_000,
+		...GEMINI_LONG,
+	});
+	const short = millionTokenSplit(pricing, 200_000);
+	assert.equal(short.components.inputMicrousd, 2_000_000);
+	assert.equal(short.components.outputMicrousd, 12_000_000);
+	assert.equal(short.components.cacheReadMicrousd, 200_000);
+	assert.equal(short.components.cacheWriteMicrousd, undefined);
+	assert.equal(short.costMicrousd, 14_200_007);
+	const long = millionTokenSplit(pricing, 200_001);
+	assert.equal(long.components.inputMicrousd, 4_000_000);
+	assert.equal(long.components.outputMicrousd, 18_000_000);
+	assert.equal(long.components.cacheReadMicrousd, 400_000);
+	assert.equal(long.components.cacheWriteMicrousd, undefined);
+	assert.equal(long.costMicrousd, 22_400_007);
+});
+
+test('an OpenAI cache-write reservation uses the band selected by the full prompt', () => {
+	const pricing = knownCard({
+		cacheReadMicrousdPerMillionTokens: 100_000,
+		cacheWrite5mMicrousdPerMillionTokens: 2_500_000,
+		fixedRequestMicrousd: 0,
+		...OPENAI_LONG,
+	});
+	const longWrite = calculateReservationPrice({
+		promptTokens: 272_001,
+		promptSizeTokens: 272_001,
+		completionTokens: 0,
+		pricing,
+		cacheWriteEligible: true,
+	});
+	assert.equal(longWrite.components.inputMicrousd, 0);
+	assert.equal(longWrite.components.cacheWriteMicrousd, 1_360_005);
+	assert.equal(longWrite.costMicrousd, 1_360_005);
+	const shortWrite = calculateReservationPrice({
+		promptTokens: 272_000,
+		promptSizeTokens: 272_000,
+		completionTokens: 0,
+		pricing,
+		cacheWriteEligible: true,
+	});
+	assert.equal(shortWrite.components.cacheWriteMicrousd, 680_000);
+	assert.equal(shortWrite.costMicrousd, 680_000);
+});
+
+test('validatePricing rejects a partial long-context band and a mismatched cache rate', () => {
+	const known = {
+		status: 'known',
+		inputMicrousdPerMillionTokens: 1,
+		outputMicrousdPerMillionTokens: 1,
+		fixedRequestMicrousd: 0,
+	};
+	const core = {
+		longContextPromptTokenThreshold: 10,
+		longContextThresholdInclusive: false,
+		longContextInputMicrousdPerMillionTokens: 2,
+		longContextOutputMicrousdPerMillionTokens: 2,
+	};
+	assert.throws(
+		() => validatePricing({ ...known, longContextInputMicrousdPerMillionTokens: 2 }, 'pricing'),
+		/set together/,
+	);
+	assert.throws(
+		() =>
+			validatePricing(
+				{
+					...known,
+					longContextPromptTokenThreshold: 10,
+					longContextInputMicrousdPerMillionTokens: 2,
+					longContextOutputMicrousdPerMillionTokens: 2,
+				},
+				'pricing',
+			),
+		/set together/,
+	);
+	assert.throws(
+		() => validatePricing({ ...known, ...core, longContextPromptTokenThreshold: 0 }, 'pricing'),
+		/positive safe integer/,
+	);
+	assert.throws(
+		() => validatePricing({ ...known, ...core, longContextThresholdInclusive: 'false' }, 'pricing'),
+		/must be a boolean/,
+	);
+	assert.throws(
+		() =>
+			validatePricing(
+				{ ...known, ...core, longContextCacheReadMicrousdPerMillionTokens: 1 },
+				'pricing',
+			),
+		/requires its short cache rate/,
+	);
+	assert.throws(
+		() =>
+			validatePricing(
+				{ ...known, ...core, cacheReadMicrousdPerMillionTokens: 1 },
+				'pricing',
+			),
+		/required when the short card has that cache rate/,
+	);
 });
 
 test('pricing rejects negative, fractional and overflowing arithmetic', () => {

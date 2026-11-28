@@ -20,4 +20,5 @@ Implements deterministic capability- and credit-aware route selection (`selectRo
 
 2. **Conservative Reservation vs Reconciled Cache Pricing:**
    - Reservations always price prompt tokens at the conservative worst-case rate (input rate, or cache-write rate when a route declares a cache-write premium) so reconciled usage never exceeds the reserved cost ceiling.
+   - A route with `longContextPromptTokenThreshold` prices every token on one band. `promptSizeTokens` is the full prompt: uncached input plus cache read plus cache write. An inclusive threshold selects the long band at `>=`, and an exclusive threshold selects it at `>`. Omitting the size throws `TypeError` only when a threshold is present. Fixed request and premium units stay on the short card.
    - Counterfactual Tier-2 cost ($C_{\text{tier2}}$) records the cheapest eligible `qualityTier >= 2` route cost on each operation for downstream cost-benefit analysis.

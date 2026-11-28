@@ -188,6 +188,14 @@ export function validatePolicy(input: unknown): Readonly<ModelUsagePolicy> {
 		safeInteger(route.premiumRequestUnits, `${name}.premiumRequestUnits`);
 		validateLimits(route.limits, ROUTE_LIMIT_KEYS, `${name}.limits`);
 		validatePricing(route.pricing, `${name}.pricing`);
+		if (
+			route.pricing.longContextPromptTokenThreshold !== undefined &&
+			route.limits.maxPromptTokens < route.pricing.longContextPromptTokenThreshold
+		) {
+			throw new TypeError(
+				`${name} long-context rates require maxPromptTokens at or above the threshold`,
+			);
+		}
 		if (route.enabled && route.metered) {
 			if (route.pricing.status !== 'known') {
 				throw new TypeError(`${name} enabled metered route requires known pricing`);

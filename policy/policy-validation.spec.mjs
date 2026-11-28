@@ -24,6 +24,12 @@ test('validates the committed closed policy and rejects unknown keys', () => {
 	assert.equal(geminiQuality.pricing.outputMicrousdPerMillionTokens, 12000000);
 	assert.equal(geminiQuality.pricing.cacheReadMicrousdPerMillionTokens, 200000);
 	assert.equal(geminiQuality.pricing.cacheWrite5mMicrousdPerMillionTokens, undefined);
+	assert.equal(geminiQuality.pricing.longContextPromptTokenThreshold, 200000);
+	assert.equal(geminiQuality.pricing.longContextThresholdInclusive, false);
+	assert.equal(geminiQuality.pricing.longContextInputMicrousdPerMillionTokens, 4000000);
+	assert.equal(geminiQuality.pricing.longContextOutputMicrousdPerMillionTokens, 18000000);
+	assert.equal(geminiQuality.pricing.longContextCacheReadMicrousdPerMillionTokens, 400000);
+	assert.equal(geminiQuality.pricing.longContextCacheWrite5mMicrousdPerMillionTokens, undefined);
 	assert.equal(geminiQuality.pricing.effectiveDate, '2026-10-16');
 	assert.equal(geminiQuality.limits.maxPromptTokens, 968000);
 	assert.equal(geminiQuality.limits.maxCompletionTokens, 48000);
@@ -43,6 +49,12 @@ test('validates the committed closed policy and rejects unknown keys', () => {
 	assert.equal(openaiQuality.pricing.outputMicrousdPerMillionTokens, 10000000);
 	assert.equal(openaiQuality.pricing.cacheReadMicrousdPerMillionTokens, 100000);
 	assert.equal(openaiQuality.pricing.cacheWrite5mMicrousdPerMillionTokens, 2500000);
+	assert.equal(openaiQuality.pricing.longContextPromptTokenThreshold, 272000);
+	assert.equal(openaiQuality.pricing.longContextThresholdInclusive, false);
+	assert.equal(openaiQuality.pricing.longContextInputMicrousdPerMillionTokens, 4000000);
+	assert.equal(openaiQuality.pricing.longContextOutputMicrousdPerMillionTokens, 15000000);
+	assert.equal(openaiQuality.pricing.longContextCacheReadMicrousdPerMillionTokens, 200000);
+	assert.equal(openaiQuality.pricing.longContextCacheWrite5mMicrousdPerMillionTokens, 5000000);
 	assert.equal(openaiQuality.pricing.effectiveDate, '2026-11-27');
 	assert.equal(openaiQuality.limits.maxPromptTokens, 922000);
 	assert.equal(openaiQuality.limits.maxCompletionTokens, 48000);
@@ -54,6 +66,7 @@ test('validates the committed closed policy and rejects unknown keys', () => {
 	assert.equal(xai.pricing.inputMicrousdPerMillionTokens, 1250000);
 	assert.equal(xai.pricing.outputMicrousdPerMillionTokens, 2500000);
 	assert.equal(xai.pricing.cacheReadMicrousdPerMillionTokens, 200000);
+	assert.equal(xai.pricing.longContextPromptTokenThreshold, undefined);
 	assert.equal(xai.pricing.effectiveDate, '2026-10-16');
 	assert.equal(xai.pricing.citationUrl, 'https://docs.x.ai/developers/pricing');
 	const xaiQuality = validated.routes.find((route) => route.id === 'xai-grok-quality');
@@ -63,6 +76,12 @@ test('validates the committed closed policy and rejects unknown keys', () => {
 	assert.equal(xaiQuality.pricing.outputMicrousdPerMillionTokens, 6000000);
 	assert.equal(xaiQuality.pricing.cacheReadMicrousdPerMillionTokens, 500000);
 	assert.equal(xaiQuality.pricing.cacheWrite5mMicrousdPerMillionTokens, undefined);
+	assert.equal(xaiQuality.pricing.longContextPromptTokenThreshold, 200000);
+	assert.equal(xaiQuality.pricing.longContextThresholdInclusive, true);
+	assert.equal(xaiQuality.pricing.longContextInputMicrousdPerMillionTokens, 4000000);
+	assert.equal(xaiQuality.pricing.longContextOutputMicrousdPerMillionTokens, 12000000);
+	assert.equal(xaiQuality.pricing.longContextCacheReadMicrousdPerMillionTokens, 1000000);
+	assert.equal(xaiQuality.pricing.longContextCacheWrite5mMicrousdPerMillionTokens, undefined);
 	assert.equal(xaiQuality.pricing.effectiveDate, '2026-10-16');
 	assert.equal(xaiQuality.pricing.citationUrl, 'https://docs.x.ai/developers/pricing');
 	assert.equal(xaiQuality.limits.maxPromptTokens, 484000);
@@ -77,6 +96,7 @@ test('validates the committed closed policy and rejects unknown keys', () => {
 	assert.equal(anthropic.pricing.outputMicrousdPerMillionTokens, 10000000);
 	assert.equal(anthropic.pricing.cacheReadMicrousdPerMillionTokens, 100000);
 	assert.equal(anthropic.pricing.cacheWrite5mMicrousdPerMillionTokens, 2500000);
+	assert.equal(anthropic.pricing.longContextPromptTokenThreshold, undefined);
 	assert.equal(anthropic.pricing.effectiveDate, '2026-10-16');
 	assert.equal(anthropic.limits.maxPromptTokens, 968000);
 	assert.equal(anthropic.limits.maxTotalTokens, 1016000);

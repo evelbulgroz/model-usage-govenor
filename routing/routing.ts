@@ -82,6 +82,7 @@ export function selectRoutes(
 	for (const route of candidates) {
 		const estPrice = calculatePrice({
 			promptTokens: estPromptTokens,
+			promptSizeTokens: estPromptTokens,
 			completionTokens: profile.limits.maxCompletionTokens,
 			pricing: route.pricing,
 			premiumRequestUnits: route.premiumRequestUnits,

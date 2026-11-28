@@ -263,6 +263,7 @@ test('xAI responses reservation adds 1280 input tokens at the full input rate', 
 	);
 	const reserved = calculateReservationPrice({
 		promptTokens: charged.reservationCharge.promptTokens,
+		promptSizeTokens: charged.reservationCharge.promptTokens,
 		completionTokens: charged.completionTokens,
 		pricing: route.pricing,
 		premiumRequestUnits: route.premiumRequestUnits,
@@ -271,6 +272,7 @@ test('xAI responses reservation adds 1280 input tokens at the full input rate', 
 	});
 	const withoutOverhead = calculateReservationPrice({
 		promptTokens: charged.estimate.promptTokens,
+		promptSizeTokens: charged.estimate.promptTokens,
 		completionTokens: charged.completionTokens,
 		pricing: route.pricing,
 		premiumRequestUnits: route.premiumRequestUnits,
@@ -279,6 +281,7 @@ test('xAI responses reservation adds 1280 input tokens at the full input rate', 
 	});
 	const overheadOnly = calculatePrice({
 		promptTokens: XAI_RESPONSES_INPUT_OVERHEAD_TOKENS,
+		promptSizeTokens: XAI_RESPONSES_INPUT_OVERHEAD_TOKENS,
 		completionTokens: 0,
 		pricing: route.pricing,
 	});
@@ -306,6 +309,7 @@ test('xAI responses reservation adds 1280 input tokens at the full input rate', 
 	const cachePriced = calculatePrice({
 		promptTokens: 30,
 		cacheReadTokens: 1280,
+		promptSizeTokens: 1310,
 		completionTokens: 87,
 		pricing: route.pricing,
 		premiumRequestUnits: route.premiumRequestUnits,

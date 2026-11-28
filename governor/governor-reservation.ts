@@ -262,6 +262,7 @@ export function reservationChargeForRoute(
 	// A cold cache writes the whole prefix above the base input rate. Reserve the write.
 	const price = calculateReservationPrice({
 		promptTokens: reservedPromptTokens,
+		promptSizeTokens: reservedPromptTokens,
 		completionTokens,
 		pricing: route.pricing,
 		cacheWriteEligible,

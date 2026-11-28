@@ -323,6 +323,7 @@ export function assembleReconciledCharge({
 			promptTokens: result.usage.promptTokens,
 			cacheReadTokens,
 			cacheWriteTokens,
+			promptSizeTokens: promptTokens,
 			completionTokens: result.usage.completionTokens,
 			pricing: route.pricing,
 			premiumRequestUnits:
