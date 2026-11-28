@@ -2,7 +2,7 @@
 
 Reference for model and billing work that needs an adapter or pricing change before a route can be enabled. Prices below were read from the provider pages on 27 November 2026. Re-read the cited page before enabling a route. Enabling still requires the six evidence checks in `PROVIDER-CAPABILITIES.md`.
 
-The immediate pin and the 1 January 2027 Flash rate are specified in `docs/specs/2026-11-27-provider-updates-now.md`.
+The immediate pin and cache-read audit are specified in `docs/specs/2026-11-27-provider-updates-now.md`. The 1 January 2027 Flash rate is specified in `docs/specs/2027-01-01-gemini-3.6-flash-rate.md`.
 
 ## Hold until the adapter can enforce the contract
 
@@ -20,7 +20,7 @@ Implement continuation that resubmits the original request with the returned `co
 
 Google describes `gemini-3.6-flash` as the previous Flash generation and `gemini-3.8-flash` as the current one. Through 31 December 2026 their paid rates match. Both double on 1 January 2027.
 
-`gemini-3.7-flash` now routes to `gemini-3.8-flash` and its model page says `minimal` returns an error. The conservative route sends `thinkingLevel` `minimal`. Move the pin only after a contract test shows `gemini-3.8-flash` accepts `minimal`. If it does not, keep `gemini-3.6-flash` at the January rate from the now-spec.
+`gemini-3.7-flash` now routes to `gemini-3.8-flash` and its model page says `minimal` returns an error. The conservative route sends `thinkingLevel` `minimal`. Move the pin only after a contract test shows `gemini-3.8-flash` accepts `minimal`. If it does not, keep `gemini-3.6-flash` at the rate in `docs/specs/2027-01-01-gemini-3.6-flash-rate.md`.
 
 ### `claude-haiku-5-5` as a new conservative route
 
