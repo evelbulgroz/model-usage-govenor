@@ -44,9 +44,9 @@
         "google-gemini-quality"
       ],
       "limits": {
-        "maxPromptTokens": 32000,
+        "maxPromptTokens": 98304,
         "maxCompletionTokens": 16000,
-        "maxTotalTokens": 144000,
+        "maxTotalTokens": 342912,
         "maxPhysicalAttempts": 3,
         "maxRetriesPerRoute": 2,
         "maxFailovers": 2,
