@@ -4,7 +4,7 @@ import { OpenAICompatibleModelAdapter } from './openai-compatible.ts';
 import { XaiModelAdapter } from './xai.ts';
 import { route, routeById, request, response } from '../testing/live-adapters-test-support.mjs';
 
-test('OpenAI-compatible adapter normalizes success and pins base URL from policy', async () => {
+test('OpenAI-compatible adapter pins the request and preserves the distinct provider-reported model', async () => {
 	let captured;
 	const adapter = new OpenAICompatibleModelAdapter(routeById('openai-compatible-quality'), {
 		env: { OPENAI_API_KEY: 'credential' },
@@ -12,6 +12,7 @@ test('OpenAI-compatible adapter normalizes success and pins base URL from policy
 			captured = { url, init };
 			return response({
 				body: {
+					model: 'gpt-6.2-sol-fixture-provider-revision',
 					choices: [{ message: { content: '{"ok":true}' } }],
 					usage: { prompt_tokens: 3, completion_tokens: 2 },
 				},
@@ -20,6 +21,7 @@ test('OpenAI-compatible adapter normalizes success and pins base URL from policy
 	});
 	const result = await adapter.execute(request());
 	assert.deepEqual(result.output, { ok: true });
+	assert.equal(result.providerModelVersion, 'gpt-6.2-sol-fixture-provider-revision');
 	assert.equal(captured.url, 'https://api.openai.com/v1/chat/completions');
 	const sent = JSON.parse(captured.init.body);
 	assert.equal(sent.model, 'gpt-6.2-sol');
@@ -28,6 +30,20 @@ test('OpenAI-compatible adapter normalizes success and pins base URL from policy
 	assert.equal(sent.max_completion_tokens, 10);
 	assert.equal(sent.response_format.type, 'json_schema');
 	assert.equal(sent.response_format.json_schema.strict, true);
+});
+
+test('OpenAI-compatible identity remains unknown when the top-level model label is absent or invalid', async () => {
+	for (const model of [undefined, null, '', 'not a model id', 'x'.repeat(129)]) {
+		const adapter = new OpenAICompatibleModelAdapter(routeById('openai-compatible-quality'), {
+			env: { OPENAI_API_KEY: 'credential' },
+			fetchImpl: async () => response({
+				body: { model, choices: [{ message: { content: '{"model":"decoy-model"}' } }] },
+			}),
+		});
+		const result = await adapter.execute(request());
+		assert.equal(result.status, 'succeeded');
+		assert.equal(result.providerModelVersion, undefined);
+	}
 });
 
 test('OpenAI quality adapter breakpoints stable blocks and splits cached and written prompt tokens', async () => {

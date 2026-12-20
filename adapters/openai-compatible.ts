@@ -112,13 +112,15 @@ export class OpenAICompatibleModelAdapter implements ModelAdapter {
 	readonly route: PolicyRoute;
 	readonly fetchImpl: typeof globalThis.fetch;
 	readonly env: NodeJS.ProcessEnv;
+	readonly #rejectRedirects: boolean;
 
 	constructor(
 		route: PolicyRoute,
 		{
 			fetchImpl = globalThis.fetch,
 			env = process.env,
-		}: { fetchImpl?: typeof globalThis.fetch; env?: NodeJS.ProcessEnv } = {},
+			rejectRedirects = false,
+		}: { fetchImpl?: typeof globalThis.fetch; env?: NodeJS.ProcessEnv; rejectRedirects?: boolean } = {},
 	) {
 		if (
 			!route?.enabled ||
@@ -138,6 +140,7 @@ export class OpenAICompatibleModelAdapter implements ModelAdapter {
 		this.route = route;
 		this.fetchImpl = fetchImpl;
 		this.env = env;
+		this.#rejectRedirects = rejectRedirects;
 	}
 
 	async execute(request: AdapterRequest): Promise<AdapterResult> {
@@ -154,6 +157,7 @@ export class OpenAICompatibleModelAdapter implements ModelAdapter {
 		try {
 			response = await this.fetchImpl(`${this.route.baseUrl}/chat/completions`, {
 				method: 'POST',
+				...(this.#rejectRedirects && { redirect: 'error' as const }),
 				headers: {
 					authorization: `Bearer ${credential}`,
 					'content-type': 'application/json',
@@ -206,6 +210,7 @@ export class OpenAICompatibleModelAdapter implements ModelAdapter {
 			});
 		}
 		let body: {
+			model?: unknown;
 			choices?: Array<{ message?: { content?: unknown }; finish_reason?: string }>;
 			usage?: {
 				prompt_tokens?: unknown;
@@ -253,6 +258,12 @@ export class OpenAICompatibleModelAdapter implements ModelAdapter {
 			});
 		}
 		const usage = providerUsage(body, this.route);
-		return validateAdapterResult({ status: 'succeeded', output, usage, providerRequestId });
+		const observedModel = body?.model;
+		const providerModelVersion = typeof observedModel === 'string' &&
+			/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(observedModel) ? observedModel : undefined;
+		return validateAdapterResult({
+			status: 'succeeded', output, usage, providerRequestId,
+			...(providerModelVersion === undefined ? {} : { providerModelVersion }),
+		});
 	}
 }

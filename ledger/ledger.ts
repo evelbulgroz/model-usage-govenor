@@ -11,6 +11,7 @@ import { type LedgerAttemptRecord, type LedgerCharge, type LedgerEnvelope, type 
 import { type LedgerAggregateTotals, type ReconcileResultInput, assertReservationAdmissible, assembleReconciledCharge, clone, projectRemainingRunBudget, recordsForRunProfile, totals } from './ledger-budget.ts';
 import { applyProfileRunDeadline, emptyEnvelope, validateEnvelope } from './ledger-envelope-validation.ts';
 import { recoverEnvelope as recoverStoredEnvelope } from './ledger-recovery.ts';
+import { PilotScopeLedger, type PilotApiLeaseProof } from './ledger-pilot.ts';
 import { type LedgerEnvelopeSummary, listExhaustedRouteIds, summarizeEnvelope as summarizeStoredEnvelope } from './ledger-summary.ts';
 import { type EffectiveProfile, type NormalizedOperationRequest, canonicalJson, validateOperationId, validateRunId } from '../policy/operation-request.ts';
 import { loadPolicy } from '../policy/policy.ts';
@@ -43,6 +44,19 @@ export class ModelUsageLedger {
 	readonly lockFile: string;
 	readonly isOwnerAlive: (pid: number) => boolean;
 	readonly now: () => Date;
+
+	static forPilot(options: { stateRoot?: string; now?: () => Date } = {}): PilotScopeLedger {
+		const ledger = new ModelUsageLedger(options);
+		return new PilotScopeLedger({
+			stateRoot: ledger.stateRoot,
+			now: ledger.now,
+			lock: (work) => {
+				ledger.ensureStorage();
+				return withLockSync(ledger.lockFile, work);
+			},
+			replace: (file, value) => durableReplaceSync(file, value, { mode: 0o600 }),
+		});
+	}
 
 	constructor({
 		stateRoot,
@@ -156,6 +170,7 @@ export class ModelUsageLedger {
 		effectiveStrategy?: string;
 		counterfactualTier2CostMicrousd?: number;
 		dryRun?: boolean;
+		pilot?: PilotApiLeaseProof;
 	}): ReserveAttemptOutcome {
 		const {
 			policy,
@@ -174,6 +189,8 @@ export class ModelUsageLedger {
 			dryRun = false,
 		} = params;
 		return this.withState((liveEnvelopes, now) => {
+			if (!dryRun) ModelUsageLedger.forPilot({ stateRoot: this.stateRoot })
+				.assertApiLease(request.runId, request.operationId, inputHash, params.pilot);
 			// Dry-run adds no reservation. withState may already have persisted recovery of stale reservations.
 			const envelopes = dryRun ? clone(liveEnvelopes) : liveEnvelopes;
 			let envelope = envelopes.find((candidate) => candidate.runId === request.runId);

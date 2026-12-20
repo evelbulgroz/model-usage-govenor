@@ -12,6 +12,17 @@ Manages per-run atomic JSON ledger envelopes (`tools/.model-usage/runs/<run-id>.
 - `packages/model-usage/ledger/ledger-summary.ts` — Operation and run budget summaries (`getRunBudgetSummary`, `getExhaustedRouteIds`).
 - `packages/model-usage/ledger/ledger-child.mjs` & `ledger-success-child.mjs` — Subprocess fixtures used by cross-process lock and recovery specs.
 
+## Pilot scope journal
+
+[`PilotScopeLedger`](ledger-pilot.ts), constructed by `ModelUsageLedger.forPilot`, is an internal admission and recovery primitive. Under the existing instance lock, it writes one versioned record per scope to `pilot-scopes/`, so membership, reservations and the scope charge commit together across run IDs. Ordinary API run envelopes are unchanged. Assessment does not write state, duplicate operations never issue a second lease, and launch intent must precede spawn. Expiry alone cannot release an active slot.
+
+Inspection separates pending reservations, unresolved holds, and settled estimates. Quiescence evidence can clear the active slot without releasing spend. Trusted recovery must verify bridge fencing and the journaled cgroup identity before recording that evidence. The journal stores evidence digests, not credentials or subprocess output. [`executePilotCodex`](../governor/pilot-codex.ts) composes admission with the segment adapter through an injected launcher; it records intent before launch and commits normal settlement and slot release together. No live launcher or API pilot dispatch path is registered.
+
+New attempts record the time of journaled launch intent and the first verified
+quiescence. These are local observation times, not provider timestamps or billed
+duration. Older attempts can lack timing, and a clock rollback leaves the finish
+time unset without blocking settlement.
+
 ## Core Invariants
 
 1. **Strictly Synchronous Lock Critical Sections (`zero await`):**
@@ -20,7 +31,7 @@ Manages per-run atomic JSON ledger envelopes (`tools/.model-usage/runs/<run-id>.
    - Network I/O is never performed while holding a ledger lock, and envelope writes use `durableReplaceSync` (fsyncing temporary files and parent directories).
 
 2. **Envelope Schema `1.2.0` & Observational `tokenDetails`:**
-   - Durable state lives exclusively in per-run JSON envelopes under `tools/.model-usage/runs/<run-id>.json` (never in a SQLite database).
+   - Ordinary API run state lives in JSON envelopes under `tools/.model-usage/runs/<run-id>.json` (never in a SQLite database).
    - New envelopes write schema `1.2.0`; envelopes at `1.0.0` and `1.1.0` validate cleanly and upgrade to `1.2.0` on next write while preserving historical attempts.
    - Provider attempts on `1.2.0` record observational `tokenDetails`: `cacheReadTokens`, `cacheWriteTokens`, and `reasoningTokens` (`null` when unreported by the provider; `0` when reported as zero). Pricing, `charge`, reservations, and budgets do not read `tokenDetails`.
 

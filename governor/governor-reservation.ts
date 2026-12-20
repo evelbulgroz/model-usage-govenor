@@ -3,7 +3,9 @@
  * assessReservation writes no reservation. This module does not import governor.ts.
  */
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { ModelUsageError } from '../policy/errors.ts';
+import { loadPilotSmokePolicy } from '../policy/pilot-smoke-policy.ts';
 import { calculateCounterfactualTier2Cost } from './governor-result.ts';
 import {
 	type LedgerCharge,
@@ -28,6 +30,7 @@ import {
 import { calculateReservationPrice } from '../routing/pricing.ts';
 import { selectRoutes } from '../routing/routing.ts';
 import { matchesSchema, validateSchemaDefinition } from './structured-output-schema.ts';
+import { type PilotApiBinding, type PilotApiContext, pilotApiContext, pilotApiRequest, pinnedPilotRoute } from './pilot-api-binding.ts';
 import { type PromptTokenEstimate, estimatePromptTokens } from '../routing/tokenizer.ts';
 
 export interface GovernorOptions {
@@ -41,6 +44,7 @@ export interface GovernorOptions {
 	signal?: AbortSignal;
 	backoffBaseDelayMs?: number;
 	backoffJitter?: boolean;
+	pilotApi?: PilotApiBinding;
 }
 
 export function beginGovernedRequest(
@@ -53,10 +57,17 @@ export function beginGovernedRequest(
 	inputHash: string;
 	now: () => Date;
 	ledger: ModelUsageLedger;
+	pilot: PilotApiContext | null;
 } {
 	const request = normalizedOperationInput(validateOperationRequest(requestInput));
 	validateSchemaDefinition(request.structuredOutputSchema);
-	const policy = loadPolicy({
+	const smoke = request.attribution.phase === 'smoke';
+	if (smoke && (!options.pilotApi || !options.policyPath ||
+		options.localPolicyPath != null || options.machineLocalPolicyPath != null)) {
+		throw new ModelUsageError('ERR_BUDGET_RESERVATION_DENIED', 'Smoke API requires a pinned policy path and no overlays');
+	}
+	const committed = smoke && options.policyPath ? loadPilotSmokePolicy(fs.readFileSync(options.policyPath)) : undefined;
+	const policy = committed?.policy ?? loadPolicy({
 		policyPath: options.policyPath,
 		localPolicyPath: options.localPolicyPath,
 		defaultLocalPolicyPath: options.defaultLocalPolicyPath,
@@ -70,7 +81,8 @@ export function beginGovernedRequest(
 		stateRoot: options.stateRoot,
 		now,
 	});
-	return { request, policy, profile, inputHash, now, ledger };
+	return { request, policy, profile, inputHash, now, ledger,
+		pilot: pilotApiContext(request, policy, ledger, options.pilotApi, committed?.fileSha256) };
 }
 
 export function readDurableOperation(
@@ -292,8 +304,8 @@ export async function assessReservation(
 	requestInput: unknown,
 	options: GovernorOptions = {},
 ): Promise<{ schemaVersion: '1.0.0'; fits: true }> {
-	const { request, policy, profile, inputHash, ledger } = beginGovernedRequest(requestInput, options);
-	const existing = readDurableOperation(ledger, request, inputHash);
+	const { request, policy, profile, inputHash, ledger, pilot } = beginGovernedRequest(requestInput, options);
+	const existing = pilot ? undefined : readDurableOperation(ledger, request, inputHash);
 	if (existing) {
 		if (!matchesSchema(existing.output, request.structuredOutputSchema)) {
 			throw new ModelUsageError(
@@ -319,14 +331,14 @@ export async function assessReservation(
 			routeAttempted = false;
 			if (failovers > profile.limits.maxFailovers) break;
 		}
-		const route = routes[routeIndex];
+		const route = pilot ? pinnedPilotRoute(routes, pilot) : routes[routeIndex];
 		let charged: ReturnType<typeof reservationChargeForRoute>;
 		try {
 			charged = reservationChargeForRoute(request, profile, route);
 		} catch (preReserveError) {
 			if (
 				preReserveError instanceof ModelUsageError &&
-				routeIndex + 1 < routes.length &&
+				!pilot && routeIndex + 1 < routes.length &&
 				failovers < profile.limits.maxFailovers
 			) {
 				lastFailure = preReserveError;
@@ -336,6 +348,9 @@ export async function assessReservation(
 			throw preReserveError;
 		}
 		try {
+			if (pilot && pilot.pilot.assess(pilot.scopeId, pilotApiRequest(pilot, request, inputHash, charged.reservationCharge)).status !== 'available') {
+				throw new ModelUsageError('ERR_OPERATION_IN_PROGRESS', 'Pilot operations cannot be relaunched or replayed');
+			}
 			ledger.reserveAttempt({
 				policy,
 				profile,
@@ -357,7 +372,7 @@ export async function assessReservation(
 			if (
 				error instanceof ModelUsageError &&
 				['route', 'model', 'provider'].includes(String(error.metadata?.reason ?? '')) &&
-				routeIndex + 1 < routes.length &&
+				!pilot && routeIndex + 1 < routes.length &&
 				failovers < profile.limits.maxFailovers
 			) {
 				lastFailure = error;

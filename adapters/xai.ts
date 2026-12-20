@@ -199,13 +199,15 @@ export class XaiModelAdapter implements ModelAdapter {
 	readonly route: PolicyRoute;
 	readonly fetchImpl: typeof globalThis.fetch;
 	readonly env: NodeJS.ProcessEnv;
+	readonly #rejectRedirects: boolean;
 
 	constructor(
 		route: PolicyRoute,
 		{
 			fetchImpl = globalThis.fetch,
 			env = process.env,
-		}: { fetchImpl?: typeof globalThis.fetch; env?: NodeJS.ProcessEnv } = {},
+			rejectRedirects = false,
+		}: { fetchImpl?: typeof globalThis.fetch; env?: NodeJS.ProcessEnv; rejectRedirects?: boolean } = {},
 	) {
 		if (
 			!route?.enabled ||
@@ -225,6 +227,7 @@ export class XaiModelAdapter implements ModelAdapter {
 		this.route = route;
 		this.fetchImpl = fetchImpl;
 		this.env = env;
+		this.#rejectRedirects = rejectRedirects;
 	}
 
 	async execute(request: AdapterRequest): Promise<AdapterResult> {
@@ -244,6 +247,7 @@ export class XaiModelAdapter implements ModelAdapter {
 				`${this.route.baseUrl}${responses ? '/responses' : '/chat/completions'}`,
 				{
 					method: 'POST',
+					...(this.#rejectRedirects && { redirect: 'error' as const }),
 					headers: {
 						authorization: `Bearer ${credential}`,
 						'content-type': 'application/json',

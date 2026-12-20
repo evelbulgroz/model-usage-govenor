@@ -7,6 +7,7 @@ import type { ModelAdapter } from '../adapters/adapter-contract.ts';
 import { AnthropicModelAdapter } from '../adapters/anthropic.ts';
 import { GoogleModelAdapter } from '../adapters/google.ts';
 import { OpenAICompatibleModelAdapter } from '../adapters/openai-compatible.ts';
+import { isPilotSmokeApiRoute, pilotSmokeFetch, smokeNetwork, type SmokeNetwork } from '../adapters/pilot-smoke-https.ts';
 import { XaiModelAdapter } from '../adapters/xai.ts';
 import { ProviderCircuitBreaker } from './circuit-breaker.ts';
 import { writeMalformedOutputDiagnostic } from './diagnostics.ts';
@@ -30,6 +31,7 @@ import {
 } from './governor-reservation.ts';
 import type { ModelUsagePolicy } from '../policy/policy.ts';
 import { matchesSchema } from './structured-output-schema.ts';
+import { executePilotApi } from './pilot-api.ts';
 
 export { assessReservation, type GovernorOptions } from './governor-reservation.ts';
 export type { GovernorResult } from './governor-result.ts';
@@ -46,16 +48,21 @@ const NON_RETRYABLE_COOLDOWN_MS = 10_000;
 export interface ExecuteOperationOptions extends GovernorOptions {
 	circuitBreaker?: ProviderCircuitBreaker;
 	adapters?: Map<string, ModelAdapter>;
+	[smokeNetwork]?: SmokeNetwork;
 }
 
-function defaultAdapters(policy: Readonly<ModelUsagePolicy>): Map<string, ModelAdapter> {
+function defaultAdapters(policy: Readonly<ModelUsagePolicy>, smokeRouteId?: string, network?: SmokeNetwork): Map<string, ModelAdapter> {
 	const adapters = new Map<string, ModelAdapter>();
 	for (const route of policy.routes) {
-		if (!route.enabled) continue;
+		if (!route.enabled || (smokeRouteId !== undefined && route.id !== smokeRouteId)) continue;
+		if (smokeRouteId !== undefined && !isPilotSmokeApiRoute(route)) continue;
 		if (route.provider === 'anthropic') adapters.set(route.id, new AnthropicModelAdapter(route));
 		if (route.provider === 'google') adapters.set(route.id, new GoogleModelAdapter(route));
 		if (route.provider === 'openai-compatible') {
-			adapters.set(route.id, new OpenAICompatibleModelAdapter(route));
+			adapters.set(route.id, new OpenAICompatibleModelAdapter(route, {
+				rejectRedirects: smokeRouteId !== undefined,
+				...(network && { env: { OPENAI_API_KEY: network.apiKey }, fetchImpl: pilotSmokeFetch(network.ca) }),
+			}));
 		}
 		if (route.provider === 'xai') adapters.set(route.id, new XaiModelAdapter(route));
 	}
@@ -66,10 +73,12 @@ export async function executeOperation(
 	requestInput: unknown,
 	options: ExecuteOperationOptions = {},
 ): Promise<GovernorResult> {
-	const { request, policy, profile, inputHash, now, ledger } = beginGovernedRequest(
-		requestInput,
-		options,
-	);
+	const network = options[smokeNetwork];
+	const prepared = beginGovernedRequest(requestInput, options);
+	const { request, policy, profile, inputHash, now, ledger, pilot } = prepared;
+	if (network && pilot?.phase !== 'smoke') {
+		throw new ModelUsageError('ERR_BUDGET_RESERVATION_DENIED', 'Live smoke transport requires a smoke pilot registration');
+	}
 	const isTestEnv =
 		process.env.NODE_ENV === 'test' ||
 		Boolean(process.env.NODE_TEST_CONTEXT) ||
@@ -77,6 +86,10 @@ export async function executeOperation(
 		process.argv.includes('--test');
 	const circuitBreaker =
 		options.circuitBreaker ?? new ProviderCircuitBreaker({ stateRoot: options.stateRoot });
+	if (pilot) return executePilotApi(prepared, pilot, {
+		adapters: (!network && options.adapters) || defaultAdapters(policy, pilot.phase === 'smoke' ? pilot.routeId : undefined, network),
+		circuitBreaker, signal: options.signal,
+	});
 	const backoffBaseDelayMs =
 		options.backoffBaseDelayMs ?? (isTestEnv ? 5 : 1000);
 	const existingSchedule = circuitBreaker.getRetrySchedule(request.operationId);
