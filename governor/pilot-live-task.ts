@@ -16,6 +16,7 @@ import { assessReservation, executeOperation } from './governor.ts';
 import { createPilotCgroup } from './pilot-cgroup.ts';
 import { estimatePilotCodexTurn } from './pilot-codex-pricing.ts';
 import { codexPilotInputHash, executePilotCodex } from './pilot-codex.ts';
+import { trackPilotTaskAccounts } from './pilot-task-account.ts';
 
 const caPath = '/etc/ssl/certs/ca-certificates.crt';
 const bubblewrap = '/usr/bin/bwrap';
@@ -154,15 +155,21 @@ export function createLiveTaskOwner({ policyPath, binary }: { policyPath: string
 		], { env: {}, encoding: 'utf8', timeout: 5000, maxBuffer: 4096 }).trim();
 		if (actual !== `codex-cli ${version}` || deadlineAtMs <= Date.now()) throw new TypeError('Live task runtime version or deadline changed');
 		const credentials = readPilotTaskCredentials();
+		const accounts = trackPilotTaskAccounts(() => durable.inspect(scopeId).attempts);
 		const executeOptions = { stateRoot, ...policyOptions, adapters: pilotTaskApiAdapters(measured.routes, measured.ca, credentials) };
 		const forApi = (input: unknown) => {
 			const { request, routeId } = bindPilotTaskApiRequest(input, scope.registration);
 			return { request, options: { ...executeOptions, pilotApi: { scopeId, registrationHash, routeId } } };
 		};
 		return {
+			readImplementationAccount: accounts.read,
 			async executeApi(input: unknown) {
 				const { request, options } = forApi(input);
-				return executeOperation(request, options);
+				const result = await executeOperation(request, options);
+				if (request.attribution?.phase === 'implementation' && result.status === 'succeeded') {
+					accounts.record(request, 'api-authorization-header');
+				}
+				return result;
 			},
 			async assessApi(input: unknown) {
 				const { request, options } = forApi(input);
@@ -195,9 +202,10 @@ export function createLiveTaskOwner({ policyPath, binary }: { policyPath: string
 				let transport: Awaited<ReturnType<typeof prepareLiveTaskCodexTransport>> | undefined;
 				try {
 					fs.writeFileSync(ca, current.ca, { flag: 'wx', mode: 0o600 });
-					return await executePilotCodex({
+					const operationId = `pilot-task:${taskId}`;
+					const result = await executePilotCodex({
 						ledger: durable, scopeId, model, candidateBindingHash, launchConfigHash, requireModelIdentity: true, segment: request,
-						admission: { ...member, registrationHash, operationId: `pilot-task:${taskId}`, inputHash, estimatedMicrousd, deadlineAtMs },
+						admission: { ...member, registrationHash, operationId, inputHash, estimatedMicrousd, deadlineAtMs },
 						estimate({ usage }) {
 							return estimatePilotCodexTurn(usage, current.routes.apiRoute.pricing);
 						},
@@ -216,6 +224,10 @@ export function createLiveTaskOwner({ policyPath, binary }: { policyPath: string
 							}, { binary, companion, ca, version, bridgeSocket, bridgeUrl: taskBridge.url });
 						},
 					});
+					if (result.status === 'finished' && result.result.status === 'succeeded') {
+						accounts.record({ runId: member.runId, operationId }, 'codex-isolated-process-key', result.attemptId);
+					}
+					return result;
 				} finally {
 					await Promise.allSettled([transport?.close(), relay?.close(), bridge?.close()]);
 					fs.rmSync(ca, { force: true });

@@ -64,6 +64,8 @@ not a general live CLI route or a provider billing cap.
 
 A successful, settled Codex segment returns an OpenAI author receipt bound to its scope, attempt, operation, input hash, and launch and fence evidence. The engine is responsible for binding that receipt to the candidate tree if it retains the edits; the model's completion text is not an authorship source.
 
+The internal task owner records runtime credential mode only for a successful, settled implementation operation with an observed model. The fixed API transport checks the outgoing dedicated bearer credential; the fixed Codex launcher supplies its key in a private environment without persisted login state. The owner exposes only the credential path, mode and model observation binding. It does not expose keys or attest provider account identity or model revision.
+
 ## Core Invariants
 
 1. **Exclusive Live Adapter Import Boundary:**

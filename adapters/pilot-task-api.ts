@@ -43,9 +43,17 @@ export function readPilotTaskCredentials(env: NodeJS.ProcessEnv = process.env) {
 export function pilotTaskApiAdapters(
 	routes: ReturnType<typeof pilotTaskApiRoutes>, ca: Buffer, credentials: ReturnType<typeof readPilotTaskCredentials>,
 ) {
+	const apiFetch = pilotTaskFetch(ca, 'implementation');
+	const apiKey = credentials.apiKey;
+	const authenticatedFetch: typeof fetch = (url, init) => {
+		if (new Headers(init?.headers).get('authorization') !== `Bearer ${apiKey}`) {
+			throw new TypeError('Live task implementation request requires the dedicated API credential');
+		}
+		return apiFetch(url, init);
+	};
 	return new Map<string, OpenAICompatibleModelAdapter | XaiModelAdapter>([
 		[routes.apiRoute.id, new OpenAICompatibleModelAdapter(routes.apiRoute, {
-			fetchImpl: pilotTaskFetch(ca, 'implementation'), rejectRedirects: true, env: { OPENAI_API_KEY: credentials.apiKey },
+			fetchImpl: authenticatedFetch, rejectRedirects: true, env: { OPENAI_API_KEY: apiKey },
 		})],
 		[routes.qaRoute.id, new XaiModelAdapter(routes.qaRoute, {
 			fetchImpl: pilotTaskFetch(ca, 'qa'), rejectRedirects: true, env: { XAI_API_KEY: credentials.qaKey },
