@@ -3,6 +3,7 @@
  * Equal values pass. A value one above the parent ceiling is rejected.
  */
 import { ModelUsageError } from './errors.ts';
+import { mergeSegmentPolicy } from './segment-policy.ts';
 import { canonicalJson, type ProfileLimits } from './operation-request.ts';
 import {
 	closed,
@@ -42,6 +43,7 @@ export function mergeLocalPolicy(
 		throw new ModelUsageError('ERR_LIMIT_ESCALATION_FORBIDDEN', 'Local schema version differs');
 	}
 	const result = structuredClone(committed) as ModelUsagePolicy;
+	if (local.segments !== undefined) result.segments = mergeSegmentPolicy(committed.segments, local.segments);
 	if (local.pricingVersion !== undefined && local.pricingVersion !== committed.pricingVersion) {
 		throw new ModelUsageError('ERR_LIMIT_ESCALATION_FORBIDDEN', 'Local pricing version differs');
 	}

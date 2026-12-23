@@ -66,7 +66,7 @@ export async function executeOperation(
 	requestInput: unknown,
 	options: ExecuteOperationOptions = {},
 ): Promise<GovernorResult> {
-	const { request, policy, profile, inputHash, now, ledger } = beginGovernedRequest(
+	const { request, policy, profile, inputHash, now, ledger, implementationAuthorized } = beginGovernedRequest(
 		requestInput,
 		options,
 	);
@@ -120,6 +120,7 @@ export async function executeOperation(
 	let routeAttemptedOrReserved = false;
 	let lastFailure: unknown;
 	const routesEliminated: RouteEliminationEntry[] = [];
+	const pinned = request.routingConstraints.exactRouteId !== undefined;
 
 	for (let routeIndex = 0; routeIndex < routes.length; routeIndex += 1) {
 		if (routeAttemptedOrReserved) {
@@ -128,7 +129,7 @@ export async function executeOperation(
 			if (failovers > profile.limits.maxFailovers) break;
 		}
 		const route = routes[routeIndex];
-		if (!circuitBreaker.isProviderAvailable(route.provider, now().getTime())) {
+		if (!pinned && !circuitBreaker.isProviderAvailable(route.provider, now().getTime())) {
 			const remainingRoutes = routes.slice(routeIndex + 1);
 			const hasAlternative = remainingRoutes.some((r) =>
 				circuitBreaker.isProviderAvailable(r.provider, now().getTime()),
@@ -168,6 +169,17 @@ export async function executeOperation(
 		}
 		let retryIndex = 0;
 		while (attempts < profile.limits.maxPhysicalAttempts) {
+			if (pinned) {
+				const retryAt = circuitBreaker.getProviderCooldownUntil(route.provider);
+				if (retryAt && Date.parse(retryAt) > now().getTime()) {
+					lastFailure = new ModelUsageError(
+						'ERR_ALL_ALLOWED_ROUTES_EXHAUSTED',
+						'Requested API route is in provider cooldown',
+						{ routeId: route.id, provider: route.provider, reason: 'circuit-cooldown', retryAt },
+					);
+					break;
+				}
+			}
 			let charged: ReturnType<typeof reservationChargeForRoute>;
 			try {
 				charged = reservationChargeForRoute(request, profile, route);
@@ -204,6 +216,7 @@ export async function executeOperation(
 			let reserved: ReturnType<typeof ledger.reserveAttempt>;
 			try {
 				reserved = ledger.reserveAttempt({
+					implementationAuthorized,
 					policy,
 					profile,
 					route,

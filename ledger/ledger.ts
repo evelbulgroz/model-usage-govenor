@@ -16,6 +16,7 @@ import { type EffectiveProfile, type NormalizedOperationRequest, canonicalJson, 
 import { loadPolicy } from '../policy/policy.ts';
 import type { PolicyRoute } from '../policy/policy-route-catalog.ts';
 import type { ModelUsagePolicy } from '../policy/policy-validation.ts';
+import { assertApiImplementation } from './implementation-admission.ts';
 
 export type { LedgerAggregateTotals, LedgerAttemptRecord, LedgerCharge, LedgerEnvelope, LedgerEnvelopeSummary, LedgerEstimator, LedgerOperationRecord, LedgerReservationRecord, ReconcileResultInput };
 
@@ -156,6 +157,7 @@ export class ModelUsageLedger {
 		effectiveStrategy?: string;
 		counterfactualTier2CostMicrousd?: number;
 		dryRun?: boolean;
+		implementationAuthorized?: boolean;
 	}): ReserveAttemptOutcome {
 		const {
 			policy,
@@ -177,7 +179,10 @@ export class ModelUsageLedger {
 			// Dry-run adds no reservation. withState may already have persisted recovery of stale reservations.
 			const envelopes = dryRun ? clone(liveEnvelopes) : liveEnvelopes;
 			let envelope = envelopes.find((candidate) => candidate.runId === request.runId);
-			const operationDeadlineAt = new Date(now.getTime() + profile.limits.operationTimeoutMs).toISOString();
+			const operationDeadlineAt = new Date(Math.min(
+				now.getTime() + profile.limits.operationTimeoutMs,
+				request.implementationAttempt?.deadlineAtMs ?? Infinity,
+			)).toISOString();
 			const runDeadlineAt = new Date(now.getTime() + profile.limits.runTimeoutMs).toISOString();
 			if (!envelope) {
 				envelope = emptyEnvelope(request.runId, policy, now.toISOString(), runDeadlineAt);
@@ -237,6 +242,8 @@ export class ModelUsageLedger {
 				});
 			}
 			assertReservationAdmissible({ envelopes, envelope, request, profile, route, reservation, policy });
+			assertApiImplementation(envelope, request, policy, params.implementationAuthorized === true,
+				now.getTime(), typeof reservation.costMicrousd === 'number' ? reservation.costMicrousd : Infinity);
 			const operationRecords = [...envelope.attempts, ...envelope.reservations].filter(
 				(record) => record.operationId === request.operationId,
 			);
@@ -314,7 +321,7 @@ export class ModelUsageLedger {
 				const { charge, usageSource } = assembleReconciledCharge({ result, reservation, route });
 				validateCharge(charge, 'reconciled charge');
 				const storeTokenDetails =
-					(envelope.schemaVersion === '1.1.0' || envelope.schemaVersion === '1.2.0') &&
+					envelope.schemaVersion !== '1.0.0' &&
 					usageSource === 'provider' &&
 					result.executionProvenFalse !== true &&
 					result.usage?.tokenDetails !== undefined;
@@ -380,6 +387,7 @@ export class ModelUsageLedger {
 				envelope.attempts.push(attempt);
 				operation.usageRecordIds.push(usageRecordId);
 				if (reconciliationFailure) {
+					if (envelope.implementation?.binding.profile === operation.profile) envelope.implementation.overrun = true;
 					operation.state = 'failed';
 					operation.failure = reconciliationFailure.toJSON();
 					operation.selectedQualityTier = attempt.qualityTier ?? null;

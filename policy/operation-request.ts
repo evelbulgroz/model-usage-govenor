@@ -16,6 +16,7 @@ import {
 	stringArray,
 } from './policy-field-validators.ts';
 import type { StructuredOutputSchema } from '../governor/structured-output-schema.ts';
+import type { ImplementationBindingRef } from './implementation-contract.ts';
 
 export type RoutingStrategy = 'min-cost' | 'balanced' | 'quality-first';
 
@@ -31,6 +32,7 @@ export interface OperationAttribution {
 }
 
 export interface RoutingConstraints {
+	exactRouteId?: string;
 	excludedVendors?: readonly string[];
 	requiredCapabilities?: readonly string[];
 	preferredRouteIds?: readonly string[];
@@ -62,7 +64,17 @@ export interface OperationRequest {
 	structuredOutputSchema: StructuredOutputSchema;
 	routingConstraints?: RoutingConstraints;
 	requestedLimits?: RequestedLimits;
+	implementationBindingRef?: ImplementationBindingRef;
+	implementationAttempt?: ApiImplementationAttempt;
 	taskId?: string;
+}
+
+export interface ApiImplementationAttempt {
+	taskId: string;
+	attemptId: string;
+	candidateRevision: string;
+	phase: 'implementation' | 'repair';
+	deadlineAtMs: number;
 }
 
 export interface NormalizedOperationRequest {
@@ -77,6 +89,7 @@ export interface NormalizedOperationRequest {
 	readonly promptCacheBreakpoint?: number;
 	readonly structuredOutputSchema: StructuredOutputSchema;
 	readonly routingConstraints: {
+		readonly exactRouteId?: string;
 		readonly excludedVendors: readonly string[];
 		readonly requiredCapabilities: readonly string[];
 		readonly preferredRouteIds: readonly string[];
@@ -84,6 +97,8 @@ export interface NormalizedOperationRequest {
 		readonly minQualityTier?: 1 | 2 | 3;
 	};
 	readonly requestedLimits: Readonly<RequestedLimits>;
+	readonly implementationBindingRef?: Readonly<ImplementationBindingRef>;
+	readonly implementationAttempt?: Readonly<ApiImplementationAttempt>;
 	readonly taskId?: string;
 }
 
@@ -123,6 +138,8 @@ const REQUEST_KEYS = new Set([
 	'structuredOutputSchema',
 	'routingConstraints',
 	'requestedLimits',
+	'implementationBindingRef',
+	'implementationAttempt',
 ]);
 
 const ATTRIBUTION_KEYS = new Set([
@@ -136,6 +153,7 @@ const ATTRIBUTION_KEYS = new Set([
 ]);
 
 const ROUTING_KEYS = new Set([
+	'exactRouteId',
 	'excludedVendors',
 	'requiredCapabilities',
 	'preferredRouteIds',
@@ -175,6 +193,18 @@ export function validateOperationRequest(input: unknown): Readonly<OperationRequ
 	if (request.schemaVersion !== '1.0.0') throw new TypeError('Unsupported request schemaVersion');
 	validateOperationId(request.operationId);
 	validateRunId(request.runId);
+	if (request.implementationBindingRef !== undefined || request.implementationAttempt !== undefined) {
+		const ref = object(request.implementationBindingRef, 'implementationBindingRef');
+		const attempt = object(request.implementationAttempt, 'implementationAttempt');
+		closed(ref, new Set(['runId', 'digest']), 'implementationBindingRef');
+		closed(attempt, new Set(['taskId', 'attemptId', 'candidateRevision', 'phase', 'deadlineAtMs']), 'implementationAttempt');
+		if (ref.runId !== request.runId || (attempt.phase !== 'implementation' && attempt.phase !== 'repair')) throw new TypeError('Invalid implementation request binding');
+		string(ref.digest, 'implementationBindingRef.digest', /^[a-f0-9]{64}$/);
+		string(attempt.taskId, 'implementationAttempt.taskId', IDENTIFIER);
+		string(attempt.attemptId, 'implementationAttempt.attemptId', IDENTIFIER);
+		string(attempt.candidateRevision, 'implementationAttempt.candidateRevision', /^[a-f0-9]{64}$/);
+		safeInteger(attempt.deadlineAtMs, 'implementationAttempt.deadlineAtMs', { positive: true });
+	}
 	string(request.consumer, 'request.consumer', IDENTIFIER);
 	string(request.profile, 'request.profile', IDENTIFIER);
 	if (typeof request.prompt !== 'string' || request.prompt.length === 0) {
@@ -191,6 +221,7 @@ export function validateOperationRequest(input: unknown): Readonly<OperationRequ
 	if (request.routingConstraints !== undefined) {
 		const rc = object(request.routingConstraints, 'request.routingConstraints');
 		closed(rc, ROUTING_KEYS, 'request.routingConstraints');
+		if (rc.exactRouteId !== undefined) string(rc.exactRouteId, 'routingConstraints.exactRouteId', IDENTIFIER);
 		for (const key of ['excludedVendors', 'requiredCapabilities', 'preferredRouteIds']) {
 			if (rc[key] !== undefined) {
 				stringArray(rc[key], `routingConstraints.${key}`);
@@ -341,6 +372,9 @@ export function normalizedOperationInput(request: unknown): NormalizedOperationR
 			: {}),
 		structuredOutputSchema: validated.structuredOutputSchema,
 		routingConstraints: {
+			...(validated.routingConstraints?.exactRouteId !== undefined
+				? { exactRouteId: validated.routingConstraints.exactRouteId }
+				: {}),
 			excludedVendors: [...(validated.routingConstraints?.excludedVendors ?? [])].sort(),
 			requiredCapabilities: [...(validated.routingConstraints?.requiredCapabilities ?? [])].sort(),
 			preferredRouteIds: [...(validated.routingConstraints?.preferredRouteIds ?? [])],
@@ -352,6 +386,8 @@ export function normalizedOperationInput(request: unknown): NormalizedOperationR
 				: {}),
 		},
 		requestedLimits: validated.requestedLimits ?? {},
+		...(validated.implementationBindingRef !== undefined ? { implementationBindingRef: validated.implementationBindingRef } : {}),
+		...(validated.implementationAttempt !== undefined ? { implementationAttempt: validated.implementationAttempt } : {}),
 	});
 }
 

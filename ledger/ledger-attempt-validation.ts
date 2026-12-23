@@ -124,7 +124,8 @@ export interface LedgerOperationRecord {
 }
 
 export interface LedgerEnvelope {
-	schemaVersion: '1.0.0' | '1.1.0' | '1.2.0';
+	schemaVersion: '1.0.0' | '1.1.0' | '1.2.0' | '1.3.0';
+	implementation?: import('./implementation-records.ts').RegisteredImplementation;
 	runId: string;
 	policyVersion: string;
 	pricingVersion: string;

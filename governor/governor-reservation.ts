@@ -3,6 +3,7 @@
  * assessReservation writes no reservation. This module does not import governor.ts.
  */
 import crypto from 'node:crypto';
+import { assertApiImplementation } from '../ledger/implementation-admission.ts';
 import { ModelUsageError } from '../policy/errors.ts';
 import { calculateCounterfactualTier2Cost } from './governor-result.ts';
 import {
@@ -41,6 +42,7 @@ export interface GovernorOptions {
 	signal?: AbortSignal;
 	backoffBaseDelayMs?: number;
 	backoffJitter?: boolean;
+	authorizeImplementationApi?: (request: NormalizedOperationRequest) => boolean;
 }
 
 export function beginGovernedRequest(
@@ -53,6 +55,7 @@ export function beginGovernedRequest(
 	inputHash: string;
 	now: () => Date;
 	ledger: ModelUsageLedger;
+	implementationAuthorized: boolean;
 } {
 	const request = normalizedOperationInput(validateOperationRequest(requestInput));
 	validateSchemaDefinition(request.structuredOutputSchema);
@@ -70,7 +73,17 @@ export function beginGovernedRequest(
 		stateRoot: options.stateRoot,
 		now,
 	});
-	return { request, policy, profile, inputHash, now, ledger };
+	let envelope: ReturnType<ModelUsageLedger['readEnvelope']>;
+	try {
+		envelope = ledger.readEnvelope(request.runId);
+	} catch (cause) {
+		throw new ModelUsageError('ERR_USAGE_RECONCILIATION_FAILED', 'Persisted model usage state failed validation',
+			{ runId: request.runId, operationId: request.operationId, reason: 'invalid-ledger' }, { cause });
+	}
+	const implementationAuthorized = (envelope?.implementation !== undefined || request.implementationBindingRef !== undefined) &&
+		options.authorizeImplementationApi?.(request) === true;
+	assertApiImplementation(envelope, request, policy, implementationAuthorized, now().getTime());
+	return { request, policy, profile, inputHash, now, ledger, implementationAuthorized };
 }
 
 export function readDurableOperation(
@@ -292,7 +305,7 @@ export async function assessReservation(
 	requestInput: unknown,
 	options: GovernorOptions = {},
 ): Promise<{ schemaVersion: '1.0.0'; fits: true }> {
-	const { request, policy, profile, inputHash, ledger } = beginGovernedRequest(requestInput, options);
+	const { request, policy, profile, inputHash, ledger, implementationAuthorized } = beginGovernedRequest(requestInput, options);
 	const existing = readDurableOperation(ledger, request, inputHash);
 	if (existing) {
 		if (!matchesSchema(existing.output, request.structuredOutputSchema)) {
@@ -337,6 +350,7 @@ export async function assessReservation(
 		}
 		try {
 			ledger.reserveAttempt({
+				implementationAuthorized,
 				policy,
 				profile,
 				route,

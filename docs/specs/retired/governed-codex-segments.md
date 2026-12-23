@@ -1,6 +1,6 @@
 # Govern headless Codex segments
 
-Status: ready for implementation planning and offline qualification. This spec is not approval to enable a route, launch a model, or spend. Companion specs: `agent-sdlc:docs/specs/ready/governed-headless-implementer-pilot.md` and `fitness-app:docs/specs/ready/governed-headless-pilot-protocol.md`.
+Status: retired; retained as the historical pilot contract. Superseded by [exact API route pinning](exact-api-route-pinning.md) and [governed Codex task segments](governed-implementation-routes.md). Retirement does not release holds or authorize enablement, launch, or spend. Pilot companions: `agent-sdlc:docs/specs/retired/governed-headless-implementer-pilot.md` and `fitness-app:docs/specs/ready/governed-headless-pilot-protocol.md`.
 
 ## Goal
 

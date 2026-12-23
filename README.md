@@ -21,7 +21,7 @@ Detailed subsystem documentation and invariants live in co-located module README
 | Module | Responsibility | Documentation |
 |---|---|---|
 | `governor/` | Execution orchestration (`executeOperation`, `assessReservation`), attempt dispatch, failover classification, provider circuit breaker, malformed-output diagnostics, and portable JSON Schema validation | [`governor/README.md`](./governor/README.md) |
-| `ledger/` | Atomic two-phase budget reservation, synchronous lock critical sections (`ledger*.ts` contains zero `await`), envelope schema (`1.0.0`–`1.2.0`), hierarchical budget admission, and stale-PID recovery | [`ledger/README.md`](./ledger/README.md) |
+| `ledger/` | Atomic two-phase budget reservation, synchronous lock critical sections (`ledger*.ts` contains zero `await`), envelope schema (`1.0.0`–`1.3.0`), hierarchical budget admission, and recovery | [`ledger/README.md`](./ledger/README.md) |
 | `policy/` | Committed policy validation, `BUILTIN_SAFETY` ceiling, lower-only local policy merge, route catalog rules, request normalization/hashing, and `ModelUsageError` taxonomy | [`policy/README.md`](./policy/README.md) |
 | `routing/` | Deterministic 4-step route selection (`selectRoutes`), quality tiers, runway-pressure cost ordering, counterfactual Tier-2 pricing, and conservative prompt token estimation | [`routing/README.md`](./routing/README.md) |
 | `adapters/` | Normalized `ModelAdapter` contract, live provider adapters (`google.ts`, `openai-compatible.ts`, `xai.ts`, `anthropic.ts`, `copilot.ts`), `FakeModelAdapter`, and reasoning/cache accounting | [`adapters/README.md`](./adapters/README.md) |

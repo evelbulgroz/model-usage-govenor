@@ -11,3 +11,6 @@ export {
 	type GovernorResult,
 	type StructuredOutputSchema,
 } from './governor/governor.ts';
+export { createImplementationGovernor, type ImplementationGovernorOptions, type TaskSegmentRequest } from './governor/implementation-governor.ts';
+export { inspectCodexInstallation, type TaskSegmentBridgeProvider, type CodexRuntimeConfiguration } from './governor/codex-runtime.ts';
+export type { ImplementationBindingRef, ImplementationRunBinding, TaskSegmentBridgeLease, BridgeDrainAcknowledgement } from './policy/implementation-contract.ts';

@@ -2,6 +2,21 @@
 
 Loads and validates the committed repository model policy (`.agents/model-usage-policy.json`), enforces lower-only local overrides, normalizes and hashes operation requests, and defines the typed `ModelUsageError` taxonomy.
 
+An API request can pin one route with `routingConstraints.exactRouteId`.
+The pin is hashed when present; omitting it leaves legacy operation hashes
+unchanged. A pin cannot grant policy eligibility or authorize additional spend.
+
+For Codex, an operator-approved base policy may opt into version `1.1.0`
+and `segments.accountingMode: "segmented"`. Configure `instanceMaxSegments`,
+`instanceMaxConcurrentSegments`, and separate CLI `profiles`. Each profile
+binds a consumer, route ID, `kind: "cli-segment"`, `accountingMode:
+"estimated-segment-cost"`, `"dedicated-api-key"` credential mode, pinned
+runtime digest, and a known metered OpenAI `pricingApiRouteId`. Limits cover
+segment duration, bridge calls, reservation size, and run segment count,
+duration, and cost. Local overrides can lower limits or disable a profile
+but cannot change its route, runtime, metering, or caller. Leave this mode
+disabled when policy requires hard cross-transport token or call bounds.
+
 ## Key Files & Entrypoints
 
 - `packages/model-usage/policy/policy.ts` — Public facade exporting `loadPolicy`, `resolvePolicy`, `validatePolicy`, `BUILTIN_SAFETY`, `DEFAULT_LOCAL_POLICY_PATH`, and request validation/hashing helpers.

@@ -35,6 +35,7 @@ export type ModelUsageErrorMetadata = Record<
 	taskId?: string;
 	runId?: string;
 	runDeadlineAt?: string;
+	retryAt?: string;
 	consumer?: string;
 	profile?: string;
 	routeId?: string;
@@ -66,6 +67,7 @@ const SAFE_METADATA_KEYS = new Set([
 	'taskId',
 	'runId',
 	'runDeadlineAt',
+	'retryAt',
 	'consumer',
 	'profile',
 	'routeId',

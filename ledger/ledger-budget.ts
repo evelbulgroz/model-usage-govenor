@@ -3,6 +3,7 @@
  * The ledger facade calls these between lock acquisitions. No I/O.
  */
 import { ModelUsageError, type ModelUsageErrorCode } from '../policy/errors.ts';
+import { instanceSegmentExposure } from './implementation-admission.ts';
 import type {
 	LedgerAttemptRecord,
 	LedgerCharge,
@@ -198,6 +199,7 @@ export function assertReservationAdmissible({
 	const providerRecords = allRecords.filter((record) => record.provider === route.provider);
 	const profileRecords = runRecords.filter((record) => record.profile === request.profile);
 	const budgetMetadata = {
+		...(request.routingConstraints?.exactRouteId ? { routeId: route.id } : {}),
 		allowUnknownCost: !route.metered,
 		...(request.operationId ? { operationId: request.operationId } : {}),
 		...(request.attribution?.taskId ? { taskId: request.attribution.taskId } : {}),
@@ -241,7 +243,11 @@ export function assertReservationAdmissible({
 			},
 		);
 	}
-	enforce(totals(allRecords), reservation, policy.instance, {
+	const instanceTotals = totals(allRecords);
+	const segmentExposure = instanceSegmentExposure(envelopes);
+	instanceTotals.knownCostMicrousd += segmentExposure;
+	if (instanceTotals.costMicrousd !== 'unknown') instanceTotals.costMicrousd += segmentExposure;
+	enforce(instanceTotals, reservation, policy.instance, {
 		reason: 'instance',
 		...budgetMetadata,
 	});

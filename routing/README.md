@@ -2,6 +2,10 @@
 
 Implements deterministic capability- and credit-aware route selection (`selectRoutes`), micro-USD reservation and reconciliation pricing, counterfactual Tier-2 cost baselines, and conservative prompt token estimation.
 
+`routingConstraints.exactRouteId` filters API candidates to one route before
+ranking. It cannot override eligibility or budget checks. An ineligible,
+cooling, or exhausted pin does not fall back, unlike `preferredRouteIds`.
+
 ## Key Files & Entrypoints
 
 - `packages/model-usage/routing/routing.ts` — Deterministic 4-step route selector (`selectRoutes`) returning `{ routes, effectiveStrategy, pressureActive }`.

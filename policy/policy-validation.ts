@@ -4,6 +4,7 @@
  */
 import { ModelUsageError } from './errors.ts';
 import type { ProfileLimits } from './operation-request.ts';
+import { type SegmentPolicy, validateSegmentPolicy } from './segment-policy.ts';
 import {
 	IDENTIFIER,
 	closed,
@@ -43,13 +44,14 @@ export interface PolicyProfile {
 }
 
 export interface ModelUsagePolicy {
-	schemaVersion: '1.0.0';
+	schemaVersion: '1.0.0' | '1.1.0';
 	pricingVersion: string;
 	instance: InstanceLimits;
 	profiles: Record<string, PolicyProfile>;
 	routes: PolicyRoute[];
 	retryableOutcomes: string[];
 	providerBoundary: ProviderBoundaryConfig;
+	segments?: SegmentPolicy;
 }
 
 export const ROOT_KEYS = new Set([
@@ -60,7 +62,9 @@ export const ROOT_KEYS = new Set([
 	'routes',
 	'retryableOutcomes',
 	'providerBoundary',
+	'segments',
 ]);
+const REQUIRED_ROOT_KEYS = new Set([...ROOT_KEYS].filter(key => key !== 'segments'));
 
 export const INSTANCE_KEYS = new Set([
 	'maxTotalTokens',
@@ -135,8 +139,9 @@ function assertConsistentLimits(limits: ProfileLimits, name: string): void {
 export function validatePolicy(input: unknown): Readonly<ModelUsagePolicy> {
 	const policy = structuredClone(input) as ModelUsagePolicy & Record<string, unknown>;
 	closed(policy, ROOT_KEYS, 'policy');
-	required(policy, ROOT_KEYS, 'policy');
-	if (policy.schemaVersion !== '1.0.0') throw new TypeError('Unsupported policy schemaVersion');
+	required(policy, REQUIRED_ROOT_KEYS, 'policy');
+	if (policy.schemaVersion !== '1.0.0' && policy.schemaVersion !== '1.1.0') throw new TypeError('Unsupported policy schemaVersion');
+	if (policy.schemaVersion === '1.0.0' && policy.segments !== undefined) throw new TypeError('Segment policy requires schema 1.1.0');
 	string(policy.pricingVersion, 'policy.pricingVersion');
 	closed(policy.instance, INSTANCE_KEYS, 'policy.instance');
 	required(policy.instance, INSTANCE_KEYS, 'policy.instance');
@@ -250,5 +255,6 @@ export function validatePolicy(input: unknown): Readonly<ModelUsagePolicy> {
 		throw new TypeError('policy.retryableOutcomes contains an invalid outcome');
 	}
 	validateProviderBoundary(policy.providerBoundary, 'policy.providerBoundary');
+	if (policy.segments !== undefined) validateSegmentPolicy(policy.segments, policy.routes, Object.keys(policy.profiles));
 	return deepFreeze(policy);
 }

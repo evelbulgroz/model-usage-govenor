@@ -40,6 +40,8 @@ test('validates IDs, nulls, empty strings and closed attribution', () => {
 		baseRequest({ prompt: '' }),
 		baseRequest({ attribution: null }),
 		baseRequest({ attribution: { secret: 'no' } }),
+		baseRequest({ routingConstraints: { exactRouteId: null } }),
+		baseRequest({ routingConstraints: { exactRouteId: '' } }),
 	]) {
 		assert.throws(() => validateOperationRequest(invalid));
 	}

@@ -20,6 +20,7 @@ import {
 	validateTokenDetails,
 } from './ledger-attempt-validation.ts';
 import { validateOperationId, validateRunId } from '../policy/operation-request.ts';
+import { validateRegisteredImplementation } from './implementation-records.ts';
 
 const ENVELOPE_KEYS = new Set([
 	'schemaVersion',
@@ -71,14 +72,16 @@ export function emptyEnvelope(
 }
 
 export function validateEnvelope(input: unknown, expectedRunId: string): LedgerEnvelope {
-	closed(input, ENVELOPE_KEYS, 'ledger envelope');
+	closed(input, new Set([...ENVELOPE_KEYS, 'implementation']), 'ledger envelope');
 	required(input, ENVELOPE_KEYS, 'ledger envelope');
 	const envelope = input as LedgerEnvelope;
-	if (!['1.0.0', '1.1.0', '1.2.0'].includes(envelope.schemaVersion)) {
+	if (!['1.0.0', '1.1.0', '1.2.0', '1.3.0'].includes(envelope.schemaVersion)) {
 		throw new TypeError('Unsupported ledger schemaVersion');
 	}
 	validateRunId(envelope.runId);
 	if (envelope.runId !== expectedRunId) throw new TypeError('Ledger runId does not match filename');
+	if (envelope.schemaVersion === '1.3.0') validateRegisteredImplementation(envelope.implementation, envelope.runId);
+	else if (envelope.implementation !== undefined) throw new TypeError('Implementation requires ledger version 1.3.0');
 	if (typeof envelope.policyVersion !== 'string' || typeof envelope.pricingVersion !== 'string') {
 		throw new TypeError('Ledger policy versions invalid');
 	}
@@ -278,7 +281,7 @@ export function validateEnvelope(input: unknown, expectedRunId: string): LedgerE
 			'qualityTier',
 			'effectiveStrategy',
 		]);
-		if (envelope.schemaVersion === '1.2.0') attemptKeys.add('tokenDetails');
+		if (envelope.schemaVersion === '1.2.0' || envelope.schemaVersion === '1.3.0') attemptKeys.add('tokenDetails');
 		closed(attempt, attemptKeys, 'attempt');
 		required(
 			attempt,

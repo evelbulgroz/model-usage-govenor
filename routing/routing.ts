@@ -43,9 +43,11 @@ export function selectRoutes(
 	);
 	const exhausted = new Set(exhaustedRouteIds ?? []);
 	const allowed = new Set(profile.routeIds);
+	const exactRouteId = routingConstraints.exactRouteId;
 
 	// Step 1: Hard Invariant & Ceiling Filtering (Absolute — Never Bypassed)
 	const candidates = policy.routes.filter((route) => {
+		if (exactRouteId !== undefined && route.id !== exactRouteId) return false;
 		if (!allowed.has(route.id)) return false;
 		if (!route.enabled) return false;
 		if (['disabled', 'external-best-effort'].includes(route.classification)) return false;
@@ -70,10 +72,18 @@ export function selectRoutes(
 	});
 
 	if (candidates.length === 0) {
+		const pinned = policy.routes.find((route) => route.id === exactRouteId);
+		const segment = Object.values(policy.segments?.profiles ?? {}).some(profile => profile.routeId === exactRouteId);
 		throw new ModelUsageError(
 			'ERR_ALL_ALLOWED_ROUTES_EXHAUSTED',
-			'No allowed model routes remain',
-			{ reason: 'route-filtered-or-exhausted' },
+			exactRouteId === undefined ? 'No allowed model routes remain' : 'Requested API route is not eligible',
+			exactRouteId === undefined
+				? { reason: 'route-filtered-or-exhausted' }
+				: {
+					routeId: exactRouteId,
+					reason: segment ? 'route-transport-mismatch' : !pinned ? 'route-unknown'
+						: exhausted.has(exactRouteId) ? 'route-exhausted' : 'route-not-eligible',
+				},
 		);
 	}
 

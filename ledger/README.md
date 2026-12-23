@@ -6,11 +6,19 @@ Manages per-run atomic JSON ledger envelopes (`tools/.model-usage/runs/<run-id>.
 
 - `packages/model-usage/ledger/ledger.ts` — Public facade exporting `ModelUsageLedger` and `loadRunLedger`; sole owner of `withLockSync` and `durableReplaceSync` lock critical sections.
 - `packages/model-usage/ledger/ledger-budget.ts` — Pure budget aggregation, hierarchical ceiling admission (attempt, operation, run, instance), and charge reconciliation.
-- `packages/model-usage/ledger/ledger-envelope-validation.ts` — Envelope schema validation and transparent migration across schema versions `1.0.0`, `1.1.0`, and `1.2.0`.
+- `packages/model-usage/ledger/ledger-envelope-validation.ts` — Envelope validation for versions `1.0.0` through `1.3.0`.
 - `packages/model-usage/ledger/ledger-attempt-validation.ts` — Physical attempt record, charge, route reference, and `tokenDetails` validation.
 - `packages/model-usage/ledger/ledger-recovery.ts` — Pure synchronous recovery of reservations abandoned by dead owner PIDs (`recoverEnvelope`).
+- `packages/model-usage/ledger/implementation-ledger.ts` — Immutable implementation registration and segment admission under the same instance lock.
 - `packages/model-usage/ledger/ledger-summary.ts` — Operation and run budget summaries (`getRunBudgetSummary`, `getExhaustedRouteIds`).
 - `packages/model-usage/ledger/ledger-child.mjs` & `ledger-success-child.mjs` — Subprocess fixtures used by cross-process lock and recovery specs.
+
+Only registered runs write `1.3.0`. Their CLI segment records never enter the
+API stale-reservation sweep. Even if an owner dies or the deadline passes,
+only verified bridge and process closure frees CLI concurrency. Partial or
+missing usage keeps financial exposure after closure. Both transports count
+toward estimated instance exposure; CLI segments do not consume API token,
+call, or concurrency counters. Upgrade all readers before registering runs.
 
 ## Core Invariants
 
