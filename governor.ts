@@ -13,4 +13,7 @@ export {
 } from './governor/governor.ts';
 export { createImplementationGovernor, type ImplementationGovernorOptions, type TaskSegmentRequest } from './governor/implementation-governor.ts';
 export { inspectCodexInstallation, type TaskSegmentBridgeProvider, type CodexRuntimeConfiguration } from './governor/codex-runtime.ts';
-export type { ImplementationBindingRef, ImplementationRunBinding, TaskSegmentBridgeLease, BridgeDrainAcknowledgement } from './policy/implementation-contract.ts';
+export {
+	taskSegmentEndpointDigest, taskSegmentLeaseDigest, type ImplementationBindingRef, type ImplementationRunBinding,
+	type PriorImplementationRunOperation, type TaskSegmentBridgeLease, type BridgeDrainAcknowledgement,
+} from './policy/implementation-contract.ts';

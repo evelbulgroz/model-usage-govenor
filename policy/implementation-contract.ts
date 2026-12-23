@@ -26,6 +26,12 @@ export interface ImplementationBindingRef {
 	digest: string;
 }
 
+export interface PriorImplementationRunOperation {
+	operationId: string;
+	consumer: string;
+	profile: string;
+}
+
 export interface TaskSegmentBridgeLease {
 	schemaVersion: '1.0.0';
 	leaseId: string;
@@ -60,6 +66,14 @@ const ACK = new Set(['schemaVersion', 'leaseDigest', 'fenceSequence', 'finalRevi
 
 export function bindingDigest(input: unknown): string {
 	return createHash('sha256').update(canonicalJson(input)).digest('hex');
+}
+
+export function taskSegmentEndpointDigest(url: string): string {
+	return bindingDigest(url);
+}
+
+export function taskSegmentLeaseDigest(lease: TaskSegmentBridgeLease): string {
+	return bindingDigest(validateTaskSegmentLease(lease));
 }
 
 export function digest(value: unknown, name: string): string {
@@ -109,7 +123,7 @@ export function validateTaskSegmentLease(input: unknown): TaskSegmentBridgeLease
 
 export function validateBridgeAcknowledgement(input: unknown, lease: TaskSegmentBridgeLease): BridgeDrainAcknowledgement {
 	const row = record(input, ACK, 'bridge drain acknowledgement');
-	if (row.schemaVersion !== '1.0.0' || row.leaseDigest !== bindingDigest(lease) ||
+	if (row.schemaVersion !== '1.0.0' || row.leaseDigest !== taskSegmentLeaseDigest(lease) ||
 		(row.disposition !== 'drained' && row.disposition !== 'candidate-invalidated')) {
 		throw new TypeError('Unbound bridge acknowledgement');
 	}

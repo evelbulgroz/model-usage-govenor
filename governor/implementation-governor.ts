@@ -1,11 +1,12 @@
 import { ModelUsageLedger } from '../ledger/ledger.ts';
-import { admitSegment, mutateSegment, registerBinding } from '../ledger/implementation-ledger.ts';
+import { admitSegment, mutateSegment } from '../ledger/implementation-ledger.ts';
 import { recordImplementationRejection } from '../ledger/implementation-rejections.ts';
 import { segmentCharge, validateSegmentObservation, validateSegmentProcessIdentity, type SegmentRecord, type SegmentUsage } from '../ledger/implementation-records.ts';
 import { ModelUsageError } from '../policy/errors.ts';
 import {
-	bindingDigest, digest, validateBindingRef, validateBridgeAcknowledgement, validateImplementationBinding,
-	validateTaskSegmentLease, type ImplementationBindingRef, type ImplementationRunBinding, type TaskSegmentBridgeLease,
+	bindingDigest, digest, validateBindingRef, validateBridgeAcknowledgement,
+	validateTaskSegmentLease, type ImplementationBindingRef, type ImplementationRunBinding,
+	type TaskSegmentBridgeLease,
 } from '../policy/implementation-contract.ts';
 import { validateOperationId } from '../policy/operation-request.ts';
 import { closed, deepFreeze, object, safeInteger } from '../policy/policy-field-validators.ts';
@@ -13,6 +14,7 @@ import { loadPolicy } from '../policy/policy.ts';
 import type { SegmentProfile } from '../policy/segment-policy.ts';
 import { type CodexRuntimeConfiguration, type CodexRuntime, type SegmentClosure, type TaskSegmentBridgeProvider, createCodexRuntime } from './codex-runtime.ts';
 import type { GovernorOptions } from './governor-reservation.ts';
+import { createImplementationRegistration, type ImplementationRegistrationAuthority } from './implementation-registration.ts';
 import { estimatePilotCodexTurn } from './pilot-codex-pricing.ts';
 import { assertStrictModeSchemaCompleteness, matchesSchema, validateSchemaDefinition, type StructuredOutputSchema } from './structured-output-schema.ts';
 
@@ -26,11 +28,10 @@ export interface TaskSegmentRequest {
 	structuredOutputSchema: StructuredOutputSchema;
 }
 
-export interface ImplementationGovernorOptions extends GovernorOptions {
+export interface ImplementationGovernorOptions extends GovernorOptions, ImplementationRegistrationAuthority {
 	ledgerWrites?: 'readers-upgraded';
 	codex?: CodexRuntimeConfiguration;
 	bridge?: TaskSegmentBridgeProvider;
-	authorizeRun(binding: Readonly<ImplementationRunBinding>): boolean | Promise<boolean>;
 	authorizeTask(binding: Readonly<ImplementationRunBinding>, request: Readonly<TaskSegmentRequest>): boolean | Promise<boolean>;
 	authorizeRecovery(ref: Readonly<ImplementationBindingRef>, operationId: string): boolean | Promise<boolean>;
 }
@@ -76,7 +77,7 @@ function inspectRecord(binding: ImplementationRunBinding, row: SegmentRecord, no
 		reason: row.reason ?? null,
 		startedAtMs: row.dispatchedAtMs ?? null,
 		elapsedMs: row.dispatchedAtMs === undefined || row.endedAtMs === undefined ? null : Math.max(0, row.endedAtMs - row.dispatchedAtMs),
-		usage, reservationMicrousd: row.reservationMicrousd, exposureMicrousd,
+		usage, closure: row.closure ?? null, reservationMicrousd: row.reservationMicrousd, exposureMicrousd,
 		financialHoldMicrousd: usage.kind === 'proven-no-execution' || (usage.kind === 'complete' && row.closure) ? 0 : exposureMicrousd,
 		confirmedBillingMicrousd: null, physicalCalls: null, quiescent: !activeRecord(row),
 	};
@@ -115,60 +116,9 @@ export function composeImplementationGovernor(options: ImplementationGovernorOpt
 		processDigest: digest(closure.processDigest, 'process closure'),
 	});
 
-	async function registerImplementationRun(input: unknown) {
-		writes();
-		const binding = validateImplementationBinding(structuredClone(input));
-		if (await options.authorizeRun(deepFreeze(binding)) !== true) throw new ModelUsageError('ERR_BUDGET_RESERVATION_DENIED',
-			'Run registration is not authorized', { reason: 'implementation-authority' });
-		const policy = load();
-		const profile = profileFor(policy, binding);
-		const apiProfile = Object.hasOwn(policy.profiles, binding.profile) ? policy.profiles[binding.profile] : undefined;
-		if (binding.policyDigest !== bindingDigest(policy) ||
-			binding.criticProfiles.some(id => !Object.hasOwn(policy.profiles, id) || policy.profiles[id].consumer !== binding.consumer) ||
-			(binding.transport === 'cli-segment' ? !profile?.enabled || profile.consumer !== binding.consumer ||
-				profile.routeId !== binding.routeId || profile.credentialMode !== binding.credentialMode || profile.runtimeDigest !== binding.runtimeDigest
-				: binding.credentialMode !== 'dedicated-api-key' || apiProfile?.consumer !== binding.consumer || !apiProfile.routeIds.includes(binding.routeId) ||
-					!policy.routes.some(route => route.id === binding.routeId && route.enabled && route.metered))) {
-			throw new ModelUsageError('ERR_BUDGET_RESERVATION_DENIED', 'Implementation run does not match policy', { reason: 'implementation-binding' });
-		}
-		return registerBinding(ledger, binding, policy);
-	}
-
-	function assessImplementationRoute(input: { routeId: string; consumer: string; profile: string }) {
-		const policy = load();
-		const profile = Object.hasOwn(policy.segments?.profiles ?? {}, input.profile) ? policy.segments?.profiles[input.profile] : undefined;
-		const matched = profile?.routeId === input.routeId && profile.consumer === input.consumer;
-		let installed: ReturnType<CodexRuntime['assess']> | undefined;
-		try {
-			if (matched && profile.enabled) {
-				runtime?.verifyIsolation?.();
-				installed = runtime?.assess();
-			}
-		} catch {}
-		const api = Object.hasOwn(policy.profiles, input.profile) ? policy.profiles[input.profile] : undefined;
-		const apiRoute = policy.routes.find(route => route.id === input.routeId);
-		if (api?.consumer === input.consumer && api.routeIds.includes(input.routeId) && apiRoute?.enabled && apiRoute.metered) {
-			return {
-				schemaVersion: '1.0.0' as const, eligible: true, reason: null, transport: 'api-call' as const,
-				policyDigest: bindingDigest(policy), policyVersion: policy.schemaVersion,
-				capabilities: { edits: ['create-text', 'replace-text'], verification: 'engine-check-id', accounting: 'metered-api' },
-				limits: structuredClone(api.limits),
-			};
-		}
-		const reason = !matched || !profile.enabled ? 'route-not-eligible'
-			: !installed || !bridge || installed.digest !== profile.runtimeDigest ? 'runtime-unqualified'
-				: !installed.credentialAvailable ? 'credentials-unavailable' : null;
-		return {
-			schemaVersion: '1.0.0' as const, eligible: reason === null, reason, transport: 'cli-segment' as const,
-			policyDigest: bindingDigest(policy), policyVersion: policy.schemaVersion,
-			runtimeDigest: matched ? profile.runtimeDigest : null,
-			capabilities: matched ? { edits: ['create-text', 'replace-text'], verification: 'engine-check-id', accounting: 'estimated-segment-cost' } : null,
-			limits: matched ? {
-				maxDurationMs: profile.maxDurationMs, maxBridgeCalls: profile.maxBridgeCalls, reservationMicrousd: profile.reservationMicrousd,
-				runMaxSegments: profile.runMaxSegments, runMaxDurationMs: profile.runMaxDurationMs, runMaxCostMicrousd: profile.runMaxCostMicrousd,
-			} : null,
-		};
-	}
+	const { registerImplementationRun, assessImplementationRoute } = createImplementationRegistration({
+		authority: options, ledger, load, runtime, hasBridge: !!bridge, assertWritable: writes,
+	});
 
 	async function executeTaskSegment(input: unknown, signal?: AbortSignal) {
 		writes();

@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { FakeModelAdapter } from '../adapters/fake.ts';
+import { taskSegmentEndpointDigest, taskSegmentLeaseDigest } from '../governor.ts';
 import { ModelUsageLedger } from '../ledger/ledger.ts';
 import { bindingDigest } from '../policy/implementation-contract.ts';
 import { validatePolicy } from '../policy/policy-validation.ts';
@@ -137,7 +138,72 @@ test('makes binding immutable across restart before admitting a CLI attempt', as
 	assert.deepEqual(await makeGovernor().executeTaskSegment(input), result);
 	assert.equal(calls.launches, 1);
 	assert.equal(JSON.stringify(new ModelUsageLedger({ stateRoot }).readEnvelope(ref.runId)).includes(input.prompt), false);
-	assert.equal((await fresh.inspectImplementationOperation(ref, input.lease.operationId)).proposal, undefined);
+	const inspected = await fresh.inspectImplementationOperation(ref, input.lease.operationId);
+	assert.equal(inspected.proposal, undefined);
+	assert.deepEqual(inspected.closure, proof(input.lease));
+});
+
+test('attaches only to an authorized settled critic history and preserves the original ledger', async (t) => {
+	const knownOperations = new Set(['plan-critic']);
+	const { governor, init, request, options, stateRoot } = fixture(t, {
+		governorOptions: { authorizePriorOperations: (_, operations) =>
+			operations.every(operation => knownOperations.has(operation.operationId)) },
+	});
+	const binding = init();
+	const api = new FakeModelAdapter('fake-governed', [success, success, success]);
+	const apiOptions = { ...options, adapters: new Map([[api.routeId, api]]) };
+	const criticRequest = operationId => baseRequest({ runId: binding.runId, profile: 'fixture-critics', operationId });
+	await executeOperation(criticRequest('plan-critic'), apiOptions);
+	const ledger = new ModelUsageLedger({ stateRoot });
+	const history = ledger.readEnvelope(binding.runId);
+	const assessment = governor.assessImplementationRoute({ runId: binding.runId, routeId: cliId,
+		profile: binding.profile, consumer: binding.consumer });
+	assert.equal(assessment.existingRunDeadlineAtMs, Date.parse(history.runDeadlineAt));
+	await assert.rejects(governor.registerImplementationRun({ ...binding, deadlineAtMs: assessment.existingRunDeadlineAtMs + 1 }),
+		error => error.metadata.reason === 'implementation-deadline');
+	await executeOperation(criticRequest('unrecognized'), apiOptions);
+	await assert.rejects(governor.registerImplementationRun(binding), error => error.metadata.reason === 'implementation-history-authority');
+	const qualifiedHistory = ledger.readEnvelope(binding.runId);
+	assert.equal(qualifiedHistory.schemaVersion, '1.2.0');
+	assert.equal(qualifiedHistory.implementation, undefined);
+	knownOperations.add('unrecognized');
+	const ref = await governor.registerImplementationRun(binding);
+	const { implementation, ...prior } = ledger.readEnvelope(binding.runId);
+	assert.equal(implementation.digest, ref.digest);
+	assert.deepEqual(prior, { ...qualifiedHistory, schemaVersion: '1.3.0' });
+	assert.equal((await governor.executeTaskSegment(request(ref, 'plan-critic'))).reason, 'implementation-operation-conflict');
+	assert.equal((await governor.executeTaskSegment(request(ref))).status, 'completed');
+	const reviewer = await executeOperation(criticRequest('ordinary-reviewer'), { ...apiOptions, authorizeImplementationApi: () => true });
+	assert.equal(reviewer.route.routeId, api.routeId);
+});
+
+test('rejects a history change while trusted approval is pending', async (t) => {
+	let enter, release;
+	const entered = new Promise(resolve => { enter = resolve; });
+	const released = new Promise(resolve => { release = resolve; });
+	const { governor, init, options, stateRoot } = fixture(t, {
+		governorOptions: { async authorizePriorOperations() { enter(); await released; return true; } },
+	});
+	const binding = init();
+	const api = new FakeModelAdapter('fake-governed', [success, success]);
+	const apiOptions = { ...options, adapters: new Map([[api.routeId, api]]) };
+	const criticRequest = operationId => baseRequest({ runId: binding.runId, profile: 'fixture-critics', operationId });
+	await executeOperation(criticRequest('plan-critic'), apiOptions);
+	const registration = assert.rejects(governor.registerImplementationRun(binding),
+		error => error.metadata.reason === 'implementation-history-changed');
+	await entered;
+	try { await executeOperation(criticRequest('racing-critic'), apiOptions); } finally { release(); }
+	await registration;
+	assert.equal(new ModelUsageLedger({ stateRoot }).readEnvelope(binding.runId).schemaVersion, '1.2.0');
+});
+
+test('public bridge digests reproduce the canonical cross-process values', () => {
+	assert.equal(taskSegmentEndpointDigest('http://127.0.0.1:3210/tools'),
+		'e203bb6f563b613fe118577fd603ba99e2e592998789c24c40af39885f6da0b9');
+	assert.equal(taskSegmentLeaseDigest({
+		taskId: 'task-a', schemaVersion: '1.0.0', runId: 'run-a', recoveryLocator: 'state-a', operationId: 'op-a',
+		leaseId: 'lease-a', initialRevision: digest, endpointIdentity: runtimeDigest, attemptId: 'attempt-a',
+	}), '13c8eca9cafb5a0c85531bc4f8f5355a2fed41310fb532c4c07acce7e344b85e');
 });
 
 test('keeps fenced CLI segments out of API concurrency and retries a busy denial after recovery', async (t) => {
@@ -288,9 +354,15 @@ test('latches a complete overrun and keeps the full estimate', async (t) => {
 
 test('requires a registered API binding and enforces the ceiling under ordinary API admission', async (t) => {
 	const { governor, init, options } = fixture(t, { useApi: true });
-	const ref = await governor.registerImplementationRun(init({
+	const assessment = governor.assessImplementationRoute({ consumer: 'agent-sdlc', profile: 'agent-sdlc-default', routeId: meterId });
+	const binding = init({
 		profile: 'agent-sdlc-default', routeId: meterId, transport: 'api-call', costCeilingMicrousd: 1,
-	}));
+		runtimeDigest: assessment.runtimeDigest,
+	});
+	assert.equal(assessment.transport, 'api-call');
+	await assert.rejects(governor.registerImplementationRun({ ...binding, runtimeDigest: digest }),
+		error => error.metadata.reason === 'implementation-binding');
+	const ref = await governor.registerImplementationRun(binding);
 	const req = baseRequest({ runId: ref.runId, routingConstraints: { exactRouteId: meterId } });
 	const adapter = new FakeModelAdapter(meterId, [success]);
 	const apiOptions = { ...options, authorizeImplementationApi: () => true, adapters: new Map([[meterId, adapter]]) };

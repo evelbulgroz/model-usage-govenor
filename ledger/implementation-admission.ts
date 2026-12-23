@@ -33,6 +33,10 @@ export function assertApiImplementation(
 	const state = envelope?.implementation;
 	if (!state && !request.implementationBindingRef) return;
 	const { binding } = state ?? {};
+	if (state && (Object.hasOwn(state.segments, request.operationId) || Object.hasOwn(state.denials, request.operationId))) {
+		throw new ModelUsageError('ERR_OPERATION_ID_REUSED', 'Operation ID already belongs to a task segment',
+			{ runId: request.runId, operationId: request.operationId });
+	}
 	const reason = !state || !binding || !authorized || request.consumer !== binding.consumer
 		? 'implementation-authority'
 		: binding.criticProfiles.includes(request.profile) && !request.implementationBindingRef ? null

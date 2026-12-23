@@ -7,7 +7,7 @@ import { CodexSegmentAdapter, type CodexProcess, type CodexSegmentRequest, type 
 import { startPilotConnectRelay } from '../adapters/pilot-connect-relay.ts';
 import { startPilotTaskBridgeRelay } from '../adapters/pilot-task-bridge-relay.ts';
 import { buildTaskSandbox, taskSandboxConfigHash } from '../adapters/pilot-task-sandbox.ts';
-import { bindingDigest, validateBridgeAcknowledgement, type BridgeDrainAcknowledgement, type TaskSegmentBridgeLease } from '../policy/implementation-contract.ts';
+import { bindingDigest, taskSegmentEndpointDigest, validateBridgeAcknowledgement, type BridgeDrainAcknowledgement, type TaskSegmentBridgeLease } from '../policy/implementation-contract.ts';
 import type { SegmentObservation, SegmentProcessIdentity } from '../ledger/implementation-records.ts';
 import { createPilotCgroup, openPilotCgroup, recoverPilotCgroup, validateSegmentCgroupRoot, type PilotCgroup } from './pilot-cgroup.ts';
 import { launchGatedPilotProcess } from './pilot-process-gate.ts';
@@ -203,7 +203,7 @@ export function createCodexRuntime(
 				relayRoot = fs.mkdtempSync(path.join(pins.artifactRoot, 'r-'));
 				request.signal.throwIfAborted();
 				const tool = await untilAbort(bridge.connect(lease, maxBridgeCalls, request.signal), request.signal);
-				if (bindingDigest(tool.url) !== lease.endpointIdentity || tool.token === apiKey || !/^[\x21-\x7e]{1,2048}$/.test(tool.token)) {
+				if (taskSegmentEndpointDigest(tool.url) !== lease.endpointIdentity || tool.token === apiKey || !/^[\x21-\x7e]{1,2048}$/.test(tool.token)) {
 					throw new Error('Unbound bridge endpoint or token');
 				}
 				const relaySignal = AbortSignal.any([relays.signal, request.signal]);

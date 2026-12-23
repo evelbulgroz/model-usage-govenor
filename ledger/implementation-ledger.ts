@@ -13,6 +13,7 @@ function denied(reason: string): never {
 
 export function registerBinding(
 	ledger: ModelUsageLedger, binding: ImplementationRunBinding, policy: Readonly<ModelUsagePolicy>,
+	authorizedHistoryDigest?: string,
 ): ImplementationBindingRef {
 	return ledger.withState((envelopes, now) => {
 		const existing = envelopes.find(row => row.runId === binding.runId);
@@ -21,8 +22,16 @@ export function registerBinding(
 			if (existing.implementation.digest !== hash) denied('implementation-binding-conflict');
 			return { runId: binding.runId, digest: hash };
 		}
-		if (existing || binding.deadlineAtMs <= now.getTime()) denied('implementation-registration-unavailable');
-		const envelope = emptyEnvelope(binding.runId, policy, now.toISOString(), new Date(binding.deadlineAtMs).toISOString());
+		if (binding.deadlineAtMs <= now.getTime()) denied('implementation-registration-unavailable');
+		if (existing) {
+			if (existing.schemaVersion !== '1.2.0' || existing.reservations.length > 0 ||
+				Object.values(existing.operations).some(op => op.state === 'active' || op.state === 'reserved')) {
+				denied('implementation-history-unavailable');
+			}
+			if (authorizedHistoryDigest !== bindingDigest(existing)) denied('implementation-history-changed');
+			if (binding.deadlineAtMs > Date.parse(existing.runDeadlineAt)) denied('implementation-deadline');
+		} else if (authorizedHistoryDigest !== undefined) denied('implementation-history-changed');
+		const envelope = existing ?? emptyEnvelope(binding.runId, policy, now.toISOString(), new Date(binding.deadlineAtMs).toISOString());
 		envelope.schemaVersion = '1.3.0';
 		envelope.implementation = { binding, digest: hash, overrun: false, segments: {}, denials: {} };
 		ledger.writeEnvelope(envelope);
@@ -54,6 +63,7 @@ export function admitSegment(ledger: ModelUsageLedger, params: {
 		if (!envelope || !state || state.binding.transport !== 'cli-segment' || state.digest !== ref.digest ||
 			state.binding.runId !== lease.runId) denied('implementation-binding');
 		const id = lease.operationId;
+		if (Object.hasOwn(envelope.operations, id)) denied('implementation-operation-conflict');
 		const existing = byId(state.segments, id);
 		if (existing) {
 			if (existing.inputDigest !== inputDigest) denied('implementation-operation-conflict');

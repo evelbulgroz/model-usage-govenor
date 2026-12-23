@@ -16,13 +16,30 @@ an exact route, and the host's `authorizeImplementationApi` callback. This
 callback must distinguish authorized implementation operations from authorized
 critic work. A reference or caller-supplied profile is not authority.
 
-`assessImplementationRoute` is read-only. `registerImplementationRun` binds
-an approved run first. `executeTaskSegment` returns an observation, optionally
+`assessImplementationRoute` is read-only and returns the binding's `runtimeDigest`
+for either transport. When given `runId`, it also reports `existingRunDeadlineAtMs`.
+`registerImplementationRun` can attach to the same `1.2.0` run after pre-freeze
+API review. The binding deadline must not extend the existing deadline. All
+prior operations must use declared non-implementation profiles and match the
+host's durable phase evidence through `authorizePriorOperations`; caller
+attribution alone is not evidence. The governor compares the exact approved
+history under the ledger lock and refuses active reservations or changed
+history. Successful attachment preserves prior charges, holds, and deadlines.
+
+`executeTaskSegment` returns an observation, optionally
 with a schema-valid completion proposal. `inspectImplementationOperation`,
 `cancelImplementationOperation`, and `recoverImplementationOperation` take
 the bound run reference and operation ID. A fresh worker uses the same durable
 host bridge provider to resolve the lease and acknowledge revoke/drain; it
 must not depend on the old listener or open a replacement write lease.
+
+Use the public `taskSegmentEndpointDigest` and `taskSegmentLeaseDigest` for
+`endpointIdentity` and the drain receipt's `leaseDigest`. Both use SHA-256 over
+UTF-8 canonical JSON, with object keys sorted and no added whitespace. The URL
+is a JSON string and is hashed exactly as passed, without URL normalization.
+Authorized segment readback returns `closure: null` until both proofs have
+been recorded, then the bound bridge acknowledgement and process digest.
+Readback never returns the completion proposal.
 
 Codex is disabled in the bundled policy. Use only a qualified **patched
 Codex 0.178.0** binary and companion, the approved CA, Bubblewrap, a private
