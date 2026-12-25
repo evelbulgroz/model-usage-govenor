@@ -1,6 +1,6 @@
 # Governed Codex task segments
 
-Status: retired after governor implementation for `1.4.0-rc.1`. Codex stays disabled by default. Agent SDLC integration, reader qualification, and live budget calibration remain. Retirement does not authorize activation, spend, or hold release. See the [governor reference](../../../governor/README.md). Dependency: [exact API route pinning](exact-api-route-pinning.md). Parent: `agent-sdlc:docs/specs/ready/governed-implementation-routes.md`. Predecessor: [retired governed Codex segment pilot](governed-codex-segments.md).
+Status: retired after governor implementation for `1.4.0-rc.1`; pin is `1.4.0-rc.3`. Codex stays disabled by default. Agent SDLC closed in `a1943c6` except Fitness App AC-12. Retirement does not authorize activation, spend, or hold release. See the [governor reference](../../../governor/README.md). Dependency: [exact API route pinning](exact-api-route-pinning.md). Parent: `agent-sdlc:docs/specs/retired/governed-implementation-routes.md`. Predecessor: [retired governed Codex segment pilot](governed-codex-segments.md).
 
 ## End state
 
