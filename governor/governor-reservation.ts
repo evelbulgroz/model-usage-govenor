@@ -43,11 +43,13 @@ export interface GovernorOptions {
 	backoffBaseDelayMs?: number;
 	backoffJitter?: boolean;
 	authorizeImplementationApi?: (request: NormalizedOperationRequest) => boolean;
+	authorizeImplementationApiAssessment?: (request: NormalizedOperationRequest) => boolean;
 }
 
 export function beginGovernedRequest(
 	requestInput: unknown,
 	options: GovernorOptions,
+	purpose: 'execute' | 'assess',
 ): {
 	request: NormalizedOperationRequest;
 	policy: Readonly<ModelUsagePolicy>;
@@ -80,8 +82,11 @@ export function beginGovernedRequest(
 		throw new ModelUsageError('ERR_USAGE_RECONCILIATION_FAILED', 'Persisted model usage state failed validation',
 			{ runId: request.runId, operationId: request.operationId, reason: 'invalid-ledger' }, { cause });
 	}
+	const authorize = purpose === 'assess'
+		? options.authorizeImplementationApiAssessment ?? options.authorizeImplementationApi
+		: options.authorizeImplementationApi;
 	const implementationAuthorized = (envelope?.implementation !== undefined || request.implementationBindingRef !== undefined) &&
-		options.authorizeImplementationApi?.(request) === true;
+		authorize?.(request) === true;
 	assertApiImplementation(envelope, request, policy, implementationAuthorized, now().getTime());
 	return { request, policy, profile, inputHash, now, ledger, implementationAuthorized };
 }
@@ -305,7 +310,7 @@ export async function assessReservation(
 	requestInput: unknown,
 	options: GovernorOptions = {},
 ): Promise<{ schemaVersion: '1.0.0'; fits: true }> {
-	const { request, policy, profile, inputHash, ledger, implementationAuthorized } = beginGovernedRequest(requestInput, options);
+	const { request, policy, profile, inputHash, ledger, implementationAuthorized } = beginGovernedRequest(requestInput, options, 'assess');
 	const existing = readDurableOperation(ledger, request, inputHash);
 	if (existing) {
 		if (!matchesSchema(existing.output, request.structuredOutputSchema)) {

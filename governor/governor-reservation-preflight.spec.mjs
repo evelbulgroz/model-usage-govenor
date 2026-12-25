@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { assessReservation } from './governor.ts';
+import { assessReservation, executeOperation } from './governor.ts';
+import { createImplementationGovernor } from '../governor.ts';
+import { normalizedOperationInput, operationInputHash } from '../policy/policy.ts';
 import { calculateReservationPrice } from '../routing/pricing.ts';
 import { estimatePromptTokens } from '../routing/tokenizer.ts';
 import { FakeModelAdapter } from '../adapters/fake.ts';
@@ -22,6 +24,63 @@ test('assessReservation on a run with no ledger writes no reservation', async ()
 	} finally {
 		cleanupTestRoot(context.root);
 	}
+});
+
+test('registered API assessment checks the exact request without granting dispatch or writing a reservation', async t => {
+	const routeId = 'openai-compatible-quality';
+	const policy = enabledFakePolicy();
+	policy.routes.find(route => route.id === routeId).enabled = true;
+	policy.profiles['fixture-review'] = {
+		...policy.profiles['agent-sdlc-default'], routeIds: ['fake-governed'],
+	};
+	const context = setup('registered-api-assessment', {
+		policy, adapters: new Map([[routeId, new FakeModelAdapter(routeId, [{
+			status: 'succeeded', output: { ok: true }, usage: { promptTokens: 2, completionTokens: 1, source: 'provider' },
+		}])]]),
+	});
+	t.after(() => cleanupTestRoot(context.root));
+	const time = Date.parse('2026-12-23T09:00:00Z');
+	const options = { ...governOptions(context), now: () => new Date(time), machineLocalPolicyPath: null };
+	const governor = createImplementationGovernor({
+		...options, ledgerWrites: 'readers-upgraded', authorizeRun: () => true,
+		authorizeTask: () => false, authorizeRecovery: () => false,
+	});
+	const { runId, consumer, profile } = context.request;
+	const { policyDigest, runtimeDigest } = governor.assessImplementationRoute({ runId, consumer, profile, routeId });
+	const digest = 'a'.repeat(64);
+	const ref = await governor.registerImplementationRun({
+		schemaVersion: '1.0.0', runId, consumer, profile, routeId, transport: 'api-call',
+		criticProfiles: ['fixture-review'], deadlineAtMs: time + 10_000, costCeilingMicrousd: 100_000,
+		runtimeDigest, policyDigest, approvalDigest: digest, dataScopeDigest: digest, planDigest: digest,
+		baseCommitSha: 'b'.repeat(40), credentialMode: 'dedicated-api-key',
+	});
+	const request = {
+		...context.request, routingConstraints: { exactRouteId: routeId }, implementationBindingRef: ref,
+		implementationAttempt: { taskId: 'task', attemptId: 'attempt-one', candidateRevision: digest,
+			phase: 'implementation', deadlineAtMs: time + 9_000 },
+	};
+	const exact = candidate => operationInputHash(candidate) === operationInputHash(normalizedOperationInput(request));
+	const assessOnly = { ...options, authorizeImplementationApiAssessment: exact };
+	const denied = error => error.metadata?.reason === 'implementation-authority';
+	const ledgerPath = path.join(context.stateRoot, 'runs', `${runId}.json`);
+	const before = fs.readFileSync(ledgerPath, 'utf8');
+	assert.equal((await assessReservation(request, assessOnly)).fits, true);
+	await assert.rejects(assessReservation({ ...request, prompt: 'Different prompt.' }, assessOnly), denied);
+	await assert.rejects(executeOperation(request, assessOnly), denied);
+	await assert.rejects(assessReservation(request, options), denied);
+	await assert.rejects(assessReservation(request, {
+		...assessOnly, authorizeImplementationApiAssessment: () => false, authorizeImplementationApi: exact,
+	}), denied);
+	assert.equal((await assessReservation(request, { ...options, authorizeImplementationApi: exact })).fits, true);
+	assert.equal(fs.readFileSync(ledgerPath, 'utf8'), before);
+	assert.equal(context.adapters.get(routeId).callCount, 0);
+
+	const result = await executeOperation(request, {
+		...assessOnly, authorizeImplementationApiAssessment: () => assert.fail('assessment is not execution authority'),
+		authorizeImplementationApi: exact,
+	});
+	assert.equal(result.status, 'succeeded');
+	assert.equal(context.adapters.get(routeId).callCount, 1);
 });
 
 test('a route selectRoutes drops is not a ceiling the preflight requires', async () => {

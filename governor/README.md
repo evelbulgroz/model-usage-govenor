@@ -16,6 +16,14 @@ an exact route, and the host's `authorizeImplementationApi` callback. This
 callback must distinguish authorized implementation operations from authorized
 critic work. A reference or caller-supplied profile is not authority.
 
+For a read-only check before the host claims an implementation attempt, provide
+`authorizeImplementationApiAssessment` to `assessReservation`. It checks the
+exact normalized request but grants no execution authority and writes no
+reservation. When supplied, its denial does not fall back to execution authority.
+When omitted, assessment still uses `authorizeImplementationApi` for backward
+compatibility. `executeOperation` always requires its own execution authority;
+assessment is neither a reservation nor a guarantee of later admission.
+
 `assessImplementationRoute` is read-only and returns the binding's `runtimeDigest`
 for either transport. When given `runId`, it also reports `existingRunDeadlineAtMs`.
 `registerImplementationRun` can attach to the same `1.2.0` run after pre-freeze

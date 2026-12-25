@@ -69,6 +69,7 @@ export async function executeOperation(
 	const { request, policy, profile, inputHash, now, ledger, implementationAuthorized } = beginGovernedRequest(
 		requestInput,
 		options,
+		'execute',
 	);
 	const isTestEnv =
 		process.env.NODE_ENV === 'test' ||
