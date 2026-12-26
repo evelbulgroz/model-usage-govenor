@@ -6,7 +6,7 @@ import path from 'node:path';
 import { CodexSegmentAdapter, type CodexProcess, type CodexSegmentRequest, type CodexSegmentResult } from '../adapters/codex-segment.ts';
 import { startPilotConnectRelay } from '../adapters/pilot-connect-relay.ts';
 import { startPilotTaskBridgeRelay } from '../adapters/pilot-task-bridge-relay.ts';
-import { buildTaskSandbox, taskSandboxConfigHash } from '../adapters/pilot-task-sandbox.ts';
+import { buildTaskSandbox, taskSandboxConfigHash, webPkiBundle } from '../adapters/pilot-task-sandbox.ts';
 import { bindingDigest, taskSegmentEndpointDigest, validateBridgeAcknowledgement, type BridgeDrainAcknowledgement, type TaskSegmentBridgeLease } from '../policy/implementation-contract.ts';
 import type { SegmentObservation, SegmentProcessIdentity } from '../ledger/implementation-records.ts';
 import { createPilotCgroup, openPilotCgroup, recoverPilotCgroup, validateSegmentCgroupRoot, type PilotCgroup } from './pilot-cgroup.ts';
@@ -139,7 +139,7 @@ export function createCodexRuntime(
 		validateSegmentCgroupRoot(pins.delegatedRoot);
 		fs.accessSync(pins.delegatedRoot, fs.constants.W_OK | fs.constants.X_OK);
 		const [binaryHash, companionHash, caHash, ...hostHashes] = [
-			pins.binary, pins.companion, pins.ca, process.execPath, '/usr/bin/bwrap', '/usr/sbin/ip',
+			pins.binary, pins.companion, pins.ca, webPkiBundle, process.execPath, '/usr/bin/bwrap', '/usr/sbin/ip',
 		].map(file => hashFile(fs.realpathSync(file)));
 		return {
 			digest: bindingDigest({

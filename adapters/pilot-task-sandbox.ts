@@ -3,6 +3,8 @@ import path from 'node:path';
 import type { PilotSandboxCommand } from '../governor/pilot-process-gate.ts';
 import { bindingDigest as digest } from '../policy/implementation-contract.ts';
 
+/** Public roots for the transparent CONNECT tunnel. The pilot CA remains trusted for the local test server. */
+export const webPkiBundle = '/etc/ssl/certs/ca-certificates.crt';
 const tools = ['list_paths', 'read_file', 'propose_edit', 'run_check'];
 const settings = [
 	'features.api_key_model_discovery=false', 'features.apps=false', 'features.plugins=false',
@@ -46,13 +48,14 @@ async function listen(socket, port) {
 	return listener.address().port;
 }
 async function main() {
+	fs.writeFileSync('/tmp/trust.pem', fs.readFileSync('/pilot-ca.crt', 'utf8') + '\\n' + fs.readFileSync('/web-pki.crt', 'utf8'), { mode: 0o600 });
 	await listen('/relay/mcp.sock', Number(bridgePort));
 	const port = await listen('/relay/proxy.sock', 0);
 	const child = spawn('/codex', args, { stdio: 'inherit', env: {
 		...env, CODEX_API_KEY: process.env.CODEX_API_KEY,
 		AGENT_SDLC_BRIDGE_TOKEN: process.env.AGENT_SDLC_BRIDGE_TOKEN,
 		HTTPS_PROXY: 'http://127.0.0.1:' + port, NO_PROXY: '127.0.0.1',
-		SSL_CERT_FILE: '/pilot-ca.crt', CODEX_PILOT_MODEL_OBSERVATIONS: '/observation.jsonl',
+		SSL_CERT_FILE: '/tmp/trust.pem', CODEX_PILOT_MODEL_OBSERVATIONS: '/observation.jsonl',
 	} });
 	const [code] = await once(child, 'close');
 	process.exit(code ?? 1);
@@ -83,7 +86,7 @@ function command({
 			'--ro-bind', '/usr', '/usr', '--ro-bind', '/lib', '/lib', '--ro-bind', '/lib64', '/lib64',
 			'--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--tmpfs', '/home', '--dir', '/home/task',
 			'--ro-bind', node, '/node', '--ro-bind', binary, '/codex', '--ro-bind', companion, '/codex-code-mode-host',
-			'--ro-bind', ca, '/pilot-ca.crt',
+			'--ro-bind', ca, '/pilot-ca.crt', '--ro-bind', webPkiBundle, '/web-pki.crt',
 			'--ro-bind', proxySocket, '/relay/proxy.sock', '--ro-bind', bridgeSocket, '/relay/mcp.sock',
 			'--bind', scratch, '/artifacts', '--ro-bind', schema, '/schema.json',
 			'--ro-bind', schema, '/artifacts/schema.json', '--bind', observation, '/observation.jsonl',
@@ -125,6 +128,7 @@ function taskArgv(argv: readonly string[], scratch: string): string[] {
 /** Fixed task isolation profile; callers cannot supply workspace or extra mounts. */
 export function buildTaskSandbox(files: TaskSandboxFiles) {
 	const bridgePort = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/mcp$/.exec(files.bridgeUrl)?.[1];
+	if (!fs.statSync(webPkiBundle).isFile()) throw new TypeError('Web PKI bundle is required');
 	if (!bridgePort || Number(bridgePort) > 65535 || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(files.version) ||
 		![files.binary, files.companion, files.ca, files.proxySocket, files.bridgeSocket].every(file => path.isAbsolute(file)) ||
 		files.proxySocket === files.bridgeSocket || ![files.proxySocket, files.bridgeSocket].every(file => fs.lstatSync(file).isSocket())) {

@@ -58,6 +58,8 @@ test('builds a fixed four-tool task sandbox with no candidate or enclosing relay
 	assert.ok(command.args.includes('mcp_servers.fixture.enabled_tools=["list_paths","read_file","propose_edit","run_check"]'));
 	assert.deepEqual(command.args.slice(-5), ['--output-schema', '/schema.json', '--output-last-message', '/artifacts/final.json', '-']);
 	assert.ok(command.args.includes('--remount-ro') && command.args.includes('--unshare-all'));
+	assert.ok(command.args.includes('/web-pki.crt'));
+	assert.ok(command.args.some(arg => arg.includes("SSL_CERT_FILE: '/tmp/trust.pem'") && arg.includes('/web-pki.crt')));
 	const pins = { version: files.version, binaryHash: 'a'.repeat(64), companionHash: 'b'.repeat(64), caHash: 'c'.repeat(64) };
 	assert.notEqual(taskSandboxConfigHash(pins), taskSandboxConfigHash({ ...pins, caHash: 'd'.repeat(64) }));
 });
